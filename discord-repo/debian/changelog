@@ -1,3 +1,11 @@
+discord-repo (1.3) unstable; urgency=medium
+
+  * Maintain the independent repository at mixonomicon/discord-apt.
+  * Switch the APT source and signing key to the mixonomicon repository.
+  * Preserve original attribution and record contributors.
+
+ -- mixonomicon <mixonomicon@users.noreply.github.com>  Wed, 16 Dec 2026 10:53:02 +0100
+
 discord-repo (1.2) UNRELEASED; urgency=medium
 
   * Move to debian.sources format as per https://wiki.debian.org/SourcesList#debian.sources_format

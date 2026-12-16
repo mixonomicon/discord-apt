@@ -1,2 +1,4 @@
 discord.sources /etc/apt/sources.list.d
 discord-apt.gpg.asc /usr/share/keyrings
+../LICENSE /usr/share/doc/discord-repo
+../CONTRIBUTORS /usr/share/doc/discord-repo

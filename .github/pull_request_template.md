@@ -1,1 +1,7 @@
-<!-- PRs which either make the instructions easier or provide helper scripts will be rejected. See the README -->
+## Changes
+
+Describe the change and why it is needed.
+
+## Validation
+
+Describe how the change was checked.

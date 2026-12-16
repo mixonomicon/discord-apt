@@ -1,2 +1,8 @@
 .env
 private.pgp
+.signing/
+.vscode/
+.aws/
+.codex/
+.claude/
+.agents/

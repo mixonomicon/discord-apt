@@ -17,7 +17,7 @@ jobs:
           token: ${{ secrets.MY_TOKEN }} 
       - name: Import key
         env: 
-          # Imported using `gpg --export-secret-key "Discord Apt Repository" | base64 > private.pgp`
+          # Base64-encoded secret key for the fingerprint in signing-key.fingerprint.
           PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}      
         run: |
           echo -n "$PRIVATE_KEY" | base64 --decode | gpg --pinentry-mode loopback --batch --import
@@ -48,8 +48,8 @@ jobs:
       - name: Commit and push if changed
         run: |-
             git diff
-            git config --global user.email "repo-bot@example.com"
-            git config --global user.name "repo-bot"
+            git config --local user.email "mixonomicon@users.noreply.github.com"
+            git config --local user.name "mixonomicon-repo-bot"
             git add -A
             git commit -m "Add new discord file" || exit 0
             git push

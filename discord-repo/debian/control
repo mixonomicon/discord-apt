@@ -1,5 +1,6 @@
 Source: discord-repo
-Maintainer: Tom Parker-Shemilt <palfrey@tevp.net>
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Homepage: https://github.com/mixonomicon/discord-apt
 Section: misc
 Priority: extra
 Build-Depends: debhelper (>= 7.0.50~)

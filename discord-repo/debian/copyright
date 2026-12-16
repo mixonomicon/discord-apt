@@ -1,5 +1,7 @@
 Format: http://dep.debian.net/deps/dep5/
+Source: https://github.com/mixonomicon/discord-apt
 
 Files: *
-Copyright: 2024 Tom Parker-Shemilt <palfrey@tevp.net>
+Copyright: 2026 mixonomicon (https://github.com/mixonomicon)
+           2024 Tom Parker-Shemilt <palfrey@tevp.net>
 License: AGPLv3

@@ -1,3 +1,5 @@
+SIGNING_KEY_FINGERPRINT := $(strip $(shell cat signing-key.fingerprint))
+
 debian/Packages: debian/pool/*.deb
 	cd debian && dpkg-scanpackages --multiversion . > Packages
 
@@ -10,8 +12,8 @@ debian/Release: debian/Packages debian/Packages.gz
 debian/Release.gz: debian/Release
 	cd debian && gzip -9c Release > Release.gz
 
-debian/Release.gpg: debian/Release
-	cd debian && rm -f Release.gpg && (echo ${KEY_PASSPHRASE} | gpg --pinentry-mode loopback --passphrase-fd 0 -abs -o Release.gpg --local-user "Discord Apt Repository" Release)
+debian/Release.gpg: debian/Release signing-key.fingerprint
+	@cd debian && printf '%s\n' "$$KEY_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -abs -o Release.gpg --local-user "$(SIGNING_KEY_FINGERPRINT)" Release
 
 .venv/bin/python:
 	uv venv

@@ -1,0 +1,23 @@
+Discord APT repository contributors
+==================================
+
+Current maintainer
+------------------
+mixonomicon — https://github.com/mixonomicon
+
+Original author
+---------------
+Tom Parker-Shemilt (palfrey) — https://github.com/palfrey
+Created the original Discord APT repository and its packaging and automation.
+Original project: https://github.com/palfrey/discord-apt
+
+Additional contributors recorded in Git history
+-----------------------------------------------
+BORDIER-KERVRAN Gabriel
+Ben Scholzen (DASPRiD)
+WOLFIE_OG
+
+Git history retains individual contribution authorship. Original copyright
+notices are preserved. The repository code remains licensed under the GNU Affero
+General Public License, version 3; see LICENSE. Discord's packages retain their
+own terms; see debian/pool/README.md.
