@@ -43,14 +43,18 @@ These instructions apply throughout this repository. Read this file before worki
 | `discord-apt.gpg.asc` | Standalone ASCII public key used by installation |
 | `discord-apt.gpg` | Binary public key used to verify repository signatures |
 | `signing-key.fingerprint` | Full fingerprint selected for repository signing |
-| `get_new_package.py` | Discover official releases, update manifests, download packages |
+| `get_new_package.py` | Discover official releases once or download the saved selection |
+| `repository.py` | Build metadata, verify snapshots, and stage the publication allowlist |
+| `check_publication.py` | Check the live marker before skipping an unchanged scheduled release |
 | `stable_packages.json`, `ptb_packages.json`, `canary_packages.json` | Retained package filenames and official download URLs |
 | `debian/pool/` | Downloaded application `.deb` files, ignored by Git |
 | `debian/Packages`, `Packages.gz`, `Release`, `Release.gpg`, `Release.gz` | Generated, tracked APT metadata under `debian/` |
 | `Makefile` | Index generation, signing, environment synchronization, and tests |
 | `pyproject.toml`, `uv.lock`, `.tool-versions` | Python dependencies and current toolchain configuration |
-| `tests/test_install.py` | Isolated installer behavior tests |
-| `.github/workflows/` | Release update and GitHub Pages deployment workflows |
+| `tests/` | Isolated installer, release-selection, and repository integration tests |
+| `.github/workflows/update.yml` | Serialized release build and Pages deployment jobs |
+| `site/` | Ignored, verified publication snapshot; never upload the working tree |
+| `site/publication.json` | Generated artifact identity; never committed to record deployment status |
 | `.github/renovate.json5` | Current dependency update policy |
 
 ## Python environment and local checks
@@ -71,6 +75,8 @@ These instructions apply throughout this repository. Read this file before worki
 
 - `make test` invokes `.venv/bin/python -m unittest discover -s tests -v`. Installer tests mock system commands and use temporary directories. They do
   not require root, network access, or changes to the host's APT configuration.
+- Repository integration tests require `dpkg-dev`, GnuPG, and `make`. They build disposable packages and generate a temporary signing key, never use
+  production signing material, and check APT compatibility with a local file source and temporary configuration, state, and caches.
 - Do not run `install.sh` against the developer machine just to validate a code change. Use isolated tests for privileged operations and failure cases.
 
 ## Installation behavior
@@ -87,29 +93,36 @@ These instructions apply throughout this repository. Read this file before worki
 
 ## Package update and publishing flow
 
-1. `.github/workflows/update.yml` runs on pushes, manual dispatch, and a three-hour schedule. It imports the signing key and prepares the toolchain.
-2. `get_new_package.py` queries Discord's official download endpoints for all three channels. It currently retains three versions per channel, as
-   defined by `MAX_PACKAGES`, and downloads them into `debian/pool/` when updates exist.
-3. Exit code `2` means no new releases; it is an expected no-op. Exit code `0` means the download/update path completed. Other failures must be surfaced.
-4. The Makefile builds `Packages` with package checksums, compresses it, creates `Release` with index checksums, and signs `Release` as `Release.gpg`.
-   `Release.gz` has a separate target and is not a dependency of the signing target; keep compressed metadata consistent when regenerating it.
-5. The update workflow commits manifests and generated metadata. Application `.deb` files remain excluded from Git.
-6. `.github/workflows/pages.yml` runs on pushes to `main` and manual dispatch. It verifies the committed signature, runs the downloader with
-   `--force`, and uploads the repository contents, including downloaded binaries, to Pages.
+1. `.github/workflows/update.yml` runs on pushes to `main`, manual dispatch on `main`, and a three-hour schedule. A workflow concurrency group
+   serializes builds and deployments. Queued runs check out current `main`; failed metadata pushes stop publication.
+2. `get_new_package.py --discover-only` queries each official channel endpoint once and saves up to `MAX_PACKAGES` versions per channel. Exit code
+   `2` means no new releases; other failures propagate. An unchanged scheduled run skips only if `check_publication.py` confirms the matching live
+   `publication.json` marker. Missing, invalid, different, or unreachable markers require another attempt; pushes and manual runs always attempt publication.
+3. `get_new_package.py --download-only` downloads exactly the saved manifest selection into `debian/pool/`, without discovering releases. Running
+   with no arguments discovers releases and downloads on a change; a no-op returns `2`. Imports do not perform network requests or writes.
+4. `make debian/Release.gpg` uses `repository.py build` to scan only selected packages, compress the index, and generate `Release` and `Release.gz`
+   together. `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. It signs when no valid signature exists.
+   Identical indexes retain the existing release date, metadata bytes, and signature, including on documentation-only pushes.
+5. `make stage` copies the explicit publication allowlist in `repository.py` into a fresh `site/` directory. It verifies the signature and full fingerprint,
+   index checksums, compressed metadata, exact manifest/index package set, and every package's size and SHA-256 before exposing the directory.
+   It refuses to replace an existing output directory; use `repository.py stage --output PATH` for another fresh destination.
+6. The build job commits only manifests and generated metadata with `GITHUB_TOKEN`, then uploads the staged Pages artifact. Application `.deb` files
+   remain excluded from Git. The deploy job publishes that artifact without source checkout, release discovery, package fetching, or signing secrets.
+7. Staging generates `publication.json` inside the verified artifact. Its hash covers public files, signed metadata, manifests, and build inputs listed
+   in `repository.py`; package checksums bind the binaries. The marker is excluded from its own hash. Neither publication checks nor retries create a
+   separate status commit. A failed deployment remains eligible for scheduled retry until the matching marker is served.
 
-`MY_TOKEN` currently authenticates bot pushes so they can trigger publishing. `PRIVATE_KEY` and `KEY_PASSPHRASE` supply signing credentials. Consult
-the workflow files for their actual use; do not assume remote settings or secret availability from local configuration alone.
+`PRIVATE_KEY` and `KEY_PASSPHRASE` supply signing credentials. `GITHUB_TOKEN` needs permission to push metadata commits to `main`; repository policies
+and branch rules must permit this. There is no dependency on a bot push triggering another workflow, and `MY_TOKEN` is not used. Consult the workflow
+for actual permissions and secret use; do not assume remote settings or secret availability from local configuration alone.
 
 ### Current implementation limitations
 
-- Pages discovers releases again after the committed index was signed. A new upstream release between these stages can leave published files
-  inconsistent with that index. Publishing the exact signed package set is a priority.
 - The downloader does not validate HTTP status for package bodies, use request timeouts, validate downloaded Debian files, or write downloads
-  atomically. Existing files are trusted by existence; `--force` does not replace them.
-- Newly discovered filenames omit channel names, so equal version numbers from different channels can collide in the shared pool.
-- The downloader executes at module import time. Isolate its side effects when testing; a normal import performs network requests and can write files.
-- The update workflow has no concurrency control and runs on all push branches. The current Renovate configuration disables minor/patch updates and
-  broadly enables automerge. These choices remain open to review.
+  atomically. Existing downloads are trusted by existence; metadata generation and staging fail on invalid or inconsistent snapshot inputs.
+- Retained packages must remain downloadable upstream for a fresh build or scheduled publication retry. Unreachable or stale publication markers can
+  cause extra publication attempts; they never cause a pending snapshot to be skipped.
+- The current Renovate configuration disables minor/patch updates and broadly enables automerge. These choices remain open to review.
 
 Update this section as these limitations are resolved; do not accumulate a record of past fixes.
 
@@ -129,4 +142,5 @@ Update this section as these limitations are resolved; do not accumulate a recor
 
 - Regenerate affected APT metadata together when the package set changes. Ensure indexes describe the actual bytes being published. Avoid modifying or
   re-signing generated artifacts for unrelated documentation/source changes.
-- The hosting workflow currently uploads the repository root. Keep private, local, and temporary material out of committed files and publication inputs.
+- Publish only the verified `site/` artifact, using the allowlist in `repository.py`. Keep private, local, and temporary material out of committed files
+  and publication inputs; do not replace the artifact with an upload of the repository root.

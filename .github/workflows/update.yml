@@ -1,55 +1,128 @@
-name: Update discord
+name: Publish Discord APT repository
 
 on:
   push:
+    branches: [main]
   schedule:
     - cron: '0 */3 * * *'
 
   workflow_dispatch:
 
-jobs:
-  update:
-    runs-on: ubuntu-26.04
+permissions:
+  contents: read
 
+# Serialize the whole build/deployment, including its metadata commit.
+concurrency:
+  group: discord-apt-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      publish: ${{ steps.selection.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
-          token: ${{ secrets.MY_TOKEN }}
-      - name: Import key
-        env:
-          # Base64-encoded secret key for the fingerprint in signing-key.fingerprint.
-          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
-        run: |
-          echo -n "$PRIVATE_KEY" | base64 --decode | gpg --pinentry-mode loopback --batch --import
+          # Queued runs must build current main rather than an older triggering commit.
+          ref: main
       - name: Install asdf & tools
         uses: asdf-vm/actions/install@v4
       - name: Install dependencies
+        run: uv sync --frozen
+      - name: Install indexing tools
         run: |
-          uv sync
-      - name: Update packages
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev
+      - name: Run tests
+        run: make test
+      - name: Select releases once
+        id: selection
         env:
-            KEY_PASSPHRASE: ${{ secrets.KEY_PASSPHRASE }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-            set +e
-            uv run get_new_package.py
-            retVal=$?
-            # All already downloaded
-            if [ $retVal -eq 2 ]; then
-                exit 0
-            fi
-            # Some exception
-            if [ $retVal -eq 1 ]; then
-                exit 1
-            fi
-            set -e
-            ls -l debian/pool
-            sudo apt install -y apt-utils
-            make debian/Release.gpg
-      - name: Commit and push if changed
-        run: |-
-            git diff
-            git config --local user.email "mixonomicon@users.noreply.github.com"
-            git config --local user.name "mixonomicon-repo-bot"
-            git add -A
-            git commit -m "Add new discord file" || exit 0
-            git push
+          set +e
+          .venv/bin/python get_new_package.py --discover-only
+          status=$?
+          set -e
+          case "$status" in
+            0) echo 'publish=true' >> "$GITHUB_OUTPUT" ;;
+            2)
+              if [ "$EVENT_NAME" = schedule ]; then
+                if .venv/bin/python check_publication.py; then
+                  echo 'publish=false' >> "$GITHUB_OUTPUT"
+                else
+                  echo 'publish=true' >> "$GITHUB_OUTPUT"
+                fi
+              else
+                echo 'publish=true' >> "$GITHUB_OUTPUT"
+              fi
+              ;;
+            *) exit "$status" ;;
+          esac
+      - name: Download the selected packages
+        if: steps.selection.outputs.publish == 'true'
+        run: .venv/bin/python get_new_package.py --download-only
+      - name: Import signing key
+        if: steps.selection.outputs.publish == 'true'
+        env:
+          GNUPGHOME: ${{ runner.temp }}/discord-apt-gnupg
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+        run: |
+          install -d -m 0700 "$GNUPGHOME"
+          printf '%s' "$PRIVATE_KEY" | base64 --decode | gpg --batch --import
+      - name: Build and sign metadata
+        if: steps.selection.outputs.publish == 'true'
+        env:
+          GNUPGHOME: ${{ runner.temp }}/discord-apt-gnupg
+          KEY_PASSPHRASE: ${{ secrets.KEY_PASSPHRASE }}
+        run: make debian/Release.gpg
+      - name: Stage and verify the publication snapshot
+        if: steps.selection.outputs.publish == 'true'
+        run: make stage
+      - name: Commit and push metadata
+        if: steps.selection.outputs.publish == 'true'
+        run: |
+          git config --local user.email 'mixonomicon@users.noreply.github.com'
+          git config --local user.name 'mixonomicon-repo-bot'
+          git add stable_packages.json ptb_packages.json canary_packages.json
+          git add debian/Packages debian/Packages.gz debian/Release debian/Release.gz debian/Release.gpg
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update Discord APT snapshot'
+          fi
+          # Refuse to publish this run if another push advanced main during the build.
+          git push origin HEAD:main
+      - name: Upload the verified snapshot
+        if: steps.selection.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site/
+      - name: Remove signing material
+        if: always()
+        env:
+          GNUPGHOME: ${{ runner.temp }}/discord-apt-gnupg
+        run: |
+          if [ -d "$GNUPGHOME" ]; then
+            gpgconf --kill all
+            rm -rf -- "$GNUPGHOME"
+          fi
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+      - name: Deploy the verified snapshot
+        id: deployment
+        uses: actions/deploy-pages@v5.0.0

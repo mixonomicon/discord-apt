@@ -3,6 +3,8 @@ private.pgp
 .signing/
 .venv/
 __pycache__/
+site/
+.discord-site-*/
 .vscode/
 .aws/
 .codex/

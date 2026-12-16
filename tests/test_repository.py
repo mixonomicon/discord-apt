@@ -1,0 +1,242 @@
+"""Check real Debian indexes and signatures using disposable packages and a temporary test key."""
+
+from datetime import datetime, timedelta, timezone
+import gzip
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from repository import (
+    BUILD_INPUTS, CHANNELS, METADATA, PUBLICATION_MARKER, PUBLIC_FILES, ROOT,
+    build_metadata, control_records, package_records, selected_packages, snapshot_id, stage_snapshot,
+)
+
+
+TOOLS_AVAILABLE = all(shutil.which(tool) for tool in ("dpkg-deb", "dpkg-scanpackages", "gpg", "gpgv", "make"))
+
+
+@unittest.skipUnless(TOOLS_AVAILABLE, "Repository integration tests require dpkg-dev, GnuPG, and make")
+class RepositoryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.key_directory = tempfile.TemporaryDirectory(prefix="discord-test-key-")
+        cls.key_home = Path(cls.key_directory.name)
+        cls.addClassCleanup(cls.key_directory.cleanup)
+        cls.addClassCleanup(cls.stop_agent)
+        cls.gpg("--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key",
+                "Disposable Discord APT test key <test@example.invalid>", "ed25519", "sign", "0")
+        cls.public_key = cls.gpg("--export").stdout
+        cls.ascii_key = cls.gpg("--armor", "--export").stdout
+        listing = cls.gpg("--with-colons", "--list-keys").stdout.decode()
+        cls.fingerprint = next(line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:"))
+
+    @classmethod
+    def stop_agent(cls):
+        subprocess.run(["gpgconf", "--homedir", str(cls.key_home), "--kill", "all"], capture_output=True, timeout=30)
+
+    @classmethod
+    def gpg(cls, *args):
+        result = subprocess.run(["gpg", "--no-options", "--homedir", str(cls.key_home), "--batch", "--yes", *args],
+                                capture_output=True, timeout=30)
+        if result.returncode:
+            raise RuntimeError(f"Disposable test-key command failed: {result.stderr.decode()}")
+        return result
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="discord-snapshot-test-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.debian = self.root / "debian"
+        self.pool = self.debian / "pool"
+        self.pool.mkdir(parents=True)
+        for name in (*PUBLIC_FILES, *BUILD_INPUTS):
+            destination = self.root / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, destination)
+        (self.root / "discord-apt.gpg").write_bytes(self.public_key)
+        (self.root / "discord-apt.gpg.asc").write_bytes(self.ascii_key)
+        (self.root / "signing-key.fingerprint").write_text(self.fingerprint + "\n")
+        for channel, package in CHANNELS.items():
+            manifest = {}
+            for version in ("1.0.1", "1.0.2"):
+                filename = f"{package}-{version}.deb"
+                manifest[filename] = f"https://downloads.example.invalid/{channel}/{version}/Discord.deb"
+                self.make_deb(filename, package, version)
+            (self.root / f"{channel}_packages.json").write_text(json.dumps(manifest))
+        build_metadata(self.root)
+        self.sign()
+
+    def make_deb(self, filename, package, version):
+        with tempfile.TemporaryDirectory(dir=self.root, prefix="package-") as temporary:
+            build = Path(temporary)
+            (build / "DEBIAN").mkdir()
+            (build / "DEBIAN/control").write_text(
+                f"Package: {package}\nVersion: {version}\nArchitecture: amd64\nMaintainer: Test <test@example.invalid>\nDescription: Test fixture\n"
+            )
+            payload = build / f"usr/share/{package}"
+            payload.mkdir(parents=True)
+            (payload / "payload").write_text(f"{package} {version}\n")
+            subprocess.run(["dpkg-deb", "--build", "--root-owner-group", str(build), str(self.pool / filename)],
+                           capture_output=True, check=True, timeout=30)
+
+    def sign(self):
+        self.gpg("--pinentry-mode", "loopback", "--passphrase", "", "--local-user", self.fingerprint,
+                 "--armor", "--detach-sign", "--output", str(self.debian / "Release.gpg"), str(self.debian / "Release"))
+
+    def test_publishes_exact_snapshot_and_excludes_private_or_stale_files(self):
+        for name in (".signing/fake-private-key", ".venv/fake-local-file", ".git/fake-config", "unexpected.txt", "debian/pool/stale.deb"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("Unselected test data")
+        # A stale invalid .deb and old metadata must not affect a fresh index.
+        build_metadata(self.root)
+        output = self.root / "site"
+        with patch("requests.get", side_effect=AssertionError("Staging must not access the network")):
+            stage_snapshot(self.root, output)
+        expected = {*PUBLIC_FILES, *(f"debian/{name}" for name in METADATA), *(f"debian/pool/{name}" for name in selected_packages(self.root))}
+        actual = {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()}
+        self.assertEqual(actual, expected | {PUBLICATION_MARKER})
+        for name in expected:
+            self.assertEqual((output / name).read_bytes(), (self.root / name).read_bytes())
+            self.assertFalse((output / name).is_symlink())
+        self.assertEqual(json.loads((output / PUBLICATION_MARKER).read_text()), {"schema": 1, "snapshot": snapshot_id(self.root)})
+        release = control_records((output / "debian/Release").read_text())[0]
+        for algorithm in ("SHA256", "SHA512"):
+            self.assertEqual({line.split()[-1] for line in release[algorithm].splitlines() if line.strip()}, {"Packages", "Packages.gz"})
+
+    def test_corruption_or_missing_files_prevent_any_publication(self):
+        package = next(iter(selected_packages(self.root)))
+        cases = {
+            "package digest": (f"pool/{package}", lambda data: bytes([data[0] ^ 1]) + data[1:]),
+            "package size": (f"pool/{package}", lambda data: data[:-1]),
+            "missing package": (f"pool/{package}", None),
+            "package index": ("Packages", lambda data: data.replace(b"Description", b"DescriptioN", 1)),
+            "compressed index": ("Packages.gz", lambda data: data + b"corrupt"),
+            "release signature": ("Release.gpg", lambda data: b"invalid signature"),
+            "signed release": ("Release", lambda data: data + b"Unexpected: tampering\n"),
+            "compressed release": ("Release.gz", lambda data: gzip.compress(b"stale Release", mtime=0)),
+        }
+        for name, (relative, mutate) in cases.items():
+            with self.subTest(name=name):
+                source = self.debian / relative
+                before = source.read_bytes()
+                if mutate is None:
+                    source.unlink()
+                else:
+                    source.write_bytes(mutate(before))
+                output = self.root / "site"
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    stage_snapshot(self.root, output)
+                self.assertFalse(output.exists())
+                self.assertEqual(list(self.root.glob(".discord-site-*")), [])
+                source.write_bytes(before)
+
+    def test_manifest_and_signed_index_must_describe_the_same_set(self):
+        path = self.root / "stable_packages.json"
+        manifest = json.loads(path.read_text())
+        manifest.pop(next(iter(manifest)))
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "Unexpected or duplicate indexed package"):
+            stage_snapshot(self.root, self.root / "site")
+        self.assertFalse((self.root / "site").exists())
+
+    def test_signature_must_match_the_configured_full_fingerprint(self):
+        (self.root / "signing-key.fingerprint").write_text("0" * 40 + "\n")
+        with self.assertRaisesRegex(ValueError, "does not match signing-key.fingerprint"):
+            stage_snapshot(self.root, self.root / "site")
+        self.assertFalse((self.root / "site").exists())
+
+    def test_rebuild_keeps_existing_date_signature_and_metadata_when_unchanged(self):
+        before = {name: ((self.debian / name).read_bytes(), (self.debian / name).stat().st_mtime_ns) for name in METADATA}
+        with patch("repository.datetime") as clock:
+            clock.now.return_value = datetime.now(timezone.utc) + timedelta(days=1)
+            build_metadata(self.root)
+        after = {name: ((self.debian / name).read_bytes(), (self.debian / name).stat().st_mtime_ns) for name in METADATA}
+        self.assertEqual(before, after)
+
+    def test_make_reuses_valid_signature_and_replaces_invalid_signature(self):
+        shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
+        shutil.copyfile(ROOT / "repository.py", self.root / "repository.py")
+        interpreter = self.root / ".venv/bin/python"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+        interpreter.chmod(0o755)
+        signature = self.debian / "Release.gpg"
+        before = signature.read_bytes(), signature.stat().st_mtime_ns
+        for corrupt in (False, True):
+            if corrupt:
+                signature.write_text("invalid signature")
+            result = subprocess.run(["make", "debian/Release.gpg"], cwd=self.root,
+                                    env={**os.environ, "GNUPGHOME": str(self.key_home), "KEY_PASSPHRASE": ""},
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if not corrupt:
+                self.assertEqual((signature.read_bytes(), signature.stat().st_mtime_ns), before)
+        stage_snapshot(self.root, self.root / "site")
+
+    def test_existing_publication_directory_is_preserved(self):
+        output = self.root / "site"
+        output.mkdir()
+        marker = output / "keep.txt"
+        marker.write_text("existing output")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            stage_snapshot(self.root, output)
+        self.assertEqual(marker.read_text(), "existing output")
+
+    @unittest.skipUnless(shutil.which("apt-get"), "APT compatibility check requires apt-get")
+    def test_apt_accepts_the_signed_flat_repository_without_host_configuration(self):
+        output = self.root / "site"
+        stage_snapshot(self.root, output)
+        apt = self.root / "isolated-apt"
+        (apt / "lists/partial").mkdir(parents=True)
+        (apt / "cache/archives/partial").mkdir(parents=True)
+        (apt / "status").write_text("")
+        (apt / "apt.conf.d").mkdir()
+        (apt / "empty.conf").write_text("")
+        config = apt / "apt.conf"
+        config.write_text(f'Dir::Etc "{apt}";\nDir::Etc::main "empty.conf";\nDir::Etc::parts "apt.conf.d";\n')
+        sources = apt / "sources.list"
+        sources.write_text(f"deb [arch=amd64 signed-by={output / 'discord-apt.gpg'}] {output.as_uri()}/debian/ ./\n")
+        options = {
+            "Dir::Etc::sourcelist": sources, "Dir::Etc::sourceparts": "-", "Dir::State::lists": apt / "lists",
+            "Dir::State::status": apt / "status", "Dir::Cache": apt / "cache", "Dir::Cache::pkgcache": "",
+            "Dir::Cache::srcpkgcache": "", "Dir::Log": apt, "Debug::NoLocking": "true", "APT::Sandbox::User": str(os.getuid()),
+        }
+        command = ["apt-get"]
+        for name, value in options.items():
+            command.extend(["-o", f"{name}={value}"])
+        result = subprocess.run([*command, "update"], env={**os.environ, "APT_CONFIG": str(config)},
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("W:", result.stderr)
+        self.assertTrue(any("Packages" in path.name for path in (apt / "lists").iterdir()))
+
+
+class SelectionValidationTests(unittest.TestCase):
+    def test_rejects_duplicate_or_unsafe_index_paths(self):
+        expected = {"discord-1.0.1.deb"}
+        for filename in ("../discord-1.0.1.deb", "pool/../discord-1.0.1.deb", "/pool/discord-1.0.1.deb", "pool/other.deb"):
+            with self.subTest(filename=filename), self.assertRaises(ValueError):
+                package_records(f"Filename: {filename}\n", expected)
+        record = "Filename: pool/discord-1.0.1.deb\n"
+        with self.assertRaises(ValueError):
+            package_records(record + "\n" + record, expected)
+
+    def test_rejects_filename_collisions_between_channels(self):
+        with tempfile.TemporaryDirectory(prefix="discord-manifest-test-") as temporary:
+            root = Path(temporary)
+            for channel in CHANNELS:
+                (root / f"{channel}_packages.json").write_text(json.dumps({"discord-1.0.1.deb": "https://example.invalid/Discord.deb"}))
+            with self.assertRaisesRegex(ValueError, "multiple channels"):
+                selected_packages(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

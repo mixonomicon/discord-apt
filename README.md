@@ -98,14 +98,46 @@ This allows Discord to start even when a newer version is available, with update
 
 ## Manual update instructions
 
-This should not be needed, as `.github/workflows/update.yml` should do this, but just in case..
+The release workflow normally handles updates. To build a snapshot locally, install `dpkg-dev`, GnuPG, and `make`, then:
 
 1. `uv sync --frozen` to create or update the project `.venv`.
 2. `.venv/bin/python get_new_package.py`
-   - If this says `All already downloaded` (exit code 2), there's nothing to do further.
-3. Export `KEY_PASSPHRASE` with the passphrase for this repository's signing key.
-4. `make debian/Release.gpg`, which should regenerate all the other files.
-5. Commit, push, etc and the Github Pages automation will deal with the rest.
+   - Exit code 2 means no new releases were selected. To download the saved manifests anyway, use
+     `.venv/bin/python get_new_package.py --download-only`; this does not query the latest-release endpoints.
+3. Configure the signing key and export `KEY_PASSPHRASE` as described below.
+4. `make debian/Release.gpg` to build all metadata together and sign it. Unchanged metadata retains its existing date and valid signature.
+5. `make stage` to copy and verify the publication snapshot in a fresh `site/` directory. It refuses to overwrite an existing output directory;
+   choose another with `.venv/bin/python repository.py stage --output /path/to/fresh-directory`.
+6. Review and commit the channel manifests and generated metadata, then push to `main`. The release workflow builds and deploys a verified snapshot.
+
+### Automated publication
+
+`.github/workflows/update.yml` handles pushes to `main`, manual dispatch on `main`, and scheduled checks every three hours. One concurrency group
+serializes the entire build and deployment. Queued runs check out current `main`; a concurrent push that prevents the metadata commit from being
+pushed also prevents that run from publishing.
+
+The build job queries each channel's latest-release endpoint once and retains up to three versions per channel. A separate download step fetches
+exactly the URLs saved in those manifests. New package filenames include the channel where applicable; existing manifest filenames are preserved.
+Only selected packages enter the new index, so stale files in a local pool do not enter a release.
+
+The build job creates `Packages`, `Packages.gz`, `Release`, `Release.gz`, and the detached signature. `Release` describes the two package indexes;
+it never includes a checksum of itself. Before uploading, staging verifies the signature and its full fingerprint, index checksums, compressed
+metadata, and every indexed package's size and SHA-256. A failure prevents the artifact from being published.
+
+The `site/` artifact contains only the APT metadata, selected packages, public keys, installation files, and public documentation listed in
+`repository.py`. The deployment job publishes that exact artifact. It does not check out the source, discover releases, download packages, or sign
+anything. Application packages are never committed to Git or repacked.
+
+Scheduled checks without new releases skip publication only when the live `publication.json` marker matches the expected snapshot. The marker is
+generated inside the verified artifact and is never committed. Its identity covers public files, signed metadata, manifests, and build inputs;
+package checksums in `Packages` bind the downloaded binaries to that identity.
+
+A failed deployment leaves the old marker in place. A missing, different, invalid, or unreachable marker causes the next three-hour check to retry
+publication, even without a new Discord release. Once the matching marker is served, unchanged scheduled checks skip again. This check creates no
+Git commits. Pushes and manual runs always attempt publication; unchanged package metadata and signatures are reused.
+
+Retries rebuild from the saved package URLs, so retained packages must remain available upstream. An unavailable or stale marker can cause an extra
+publication attempt; uncertainty never counts as success. You can manually run the workflow to retry before the next scheduled check.
 
 ## Local checks
 
@@ -116,7 +148,9 @@ uv sync --frozen
 make test
 ```
 
-The installer tests run with mocked system commands and temporary directories; they do not require root, access the network, or change the machine's APT setup.
+Tests require `dpkg-dev`, GnuPG, and `make` for repository integration checks. They use mocked HTTP requests, disposable Debian packages, and a
+temporary test signing key. An APT compatibility check uses only temporary configuration, state, and cache directories with a local file source.
+Installer tests mock system commands. Tests do not require root, access the network, use the production private key, or change the machine's APT setup.
 
 ## Repository signing and hosting
 
@@ -126,9 +160,12 @@ the key and does not receive email. The public key is available as `discord-apt.
 
 Enable GitHub Pages with GitHub Actions as the publishing source in `mixonomicon/discord-apt`, and configure these repository Actions secrets:
 
-- `MY_TOKEN`: a token permitted to push update commits to this repository and trigger its publishing workflow.
 - `PRIVATE_KEY`: the base64-encoded private signing key.
 - `KEY_PASSPHRASE`: the private signing key's passphrase.
+
+The build job uses the automatic `GITHUB_TOKEN` with `contents: write` to commit manifests and signed metadata to `main`. Repository policies and
+branch rules must permit those pushes. Deployment happens in the same workflow, so a separate personal access token (`MY_TOKEN`) is not needed.
+The deploy job has Pages and OIDC permissions and receives no signing secrets.
 
 The locally generated key, protected exports, passphrase, and revocation certificate are stored in the ignored `.signing/` directory. Back up that
 directory securely; it must never be published. For local signing with this key:

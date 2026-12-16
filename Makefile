@@ -1,22 +1,15 @@
 SIGNING_KEY_FINGERPRINT := $(strip $(shell cat signing-key.fingerprint))
 
-.PHONY: sync force_get_new_package get_new_package test
+.PHONY: sync download get_new_package test metadata stage
 
-debian/Packages: debian/pool/*.deb
-	cd debian && dpkg-scanpackages --multiversion . > Packages
+metadata: .venv/bin/python
+	.venv/bin/python repository.py build
 
-debian/Packages.gz: debian/Packages
-	cd debian && gzip -9c Packages > Packages.gz
-
-debian/Release: debian/Packages debian/Packages.gz
-	cd debian && apt-ftparchive release . > Release
-
-debian/Release.gz: debian/Release
-	cd debian && gzip -9c Release > Release.gz
-
-debian/Release.gpg: debian/Release signing-key.fingerprint
-	@cd debian && printf '%s\n' "$$KEY_PASSPHRASE" | \
-		gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -abs -o Release.gpg --local-user "$(SIGNING_KEY_FINGERPRINT)" Release
+debian/Release.gpg: metadata signing-key.fingerprint
+	@if ! .venv/bin/python repository.py verify-signature >/dev/null 2>&1; then \
+		cd debian && printf '%s\n' "$$KEY_PASSPHRASE" | \
+		gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -abs -o Release.gpg --local-user "$(SIGNING_KEY_FINGERPRINT)" Release; \
+	fi
 
 .venv/bin/python:
 	uv venv
@@ -24,11 +17,14 @@ debian/Release.gpg: debian/Release signing-key.fingerprint
 sync:
 	uv sync --frozen
 
-force_get_new_package: sync
-	.venv/bin/python get_new_package.py --force
+download: sync
+	.venv/bin/python get_new_package.py --download-only
 
 get_new_package: sync
 	.venv/bin/python get_new_package.py
 
 test: .venv/bin/python
 	.venv/bin/python -m unittest discover -s tests -v
+
+stage: .venv/bin/python
+	.venv/bin/python repository.py stage
