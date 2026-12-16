@@ -16,7 +16,7 @@
     {
       matchPackageNames: ["*"],
       automerge: true
-    },    
+    },
   ],
   "vulnerabilityAlerts": {
     "enabled": true

@@ -1,6 +1,8 @@
 .env
 private.pgp
 .signing/
+.venv/
+__pycache__/
 .vscode/
 .aws/
 .codex/

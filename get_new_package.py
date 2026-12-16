@@ -34,7 +34,7 @@ def get_all_packages(json_package_path: str, base_url: str) -> None:
 
     packages_list = Path(json_package_path)
     with packages_list.open() as raw_packages:
-        existing_packages = json.load(raw_packages)    
+        existing_packages = json.load(raw_packages)
     if filename not in packages or (len(argv) > 1 and argv[1] == "--force"):
         existing_packages[filename] = url
         sorted_keys = sorted(existing_packages.keys(), key=lambda name: Version(name.split("-")[-1].replace(".deb", "")))

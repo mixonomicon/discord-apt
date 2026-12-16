@@ -14,11 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          token: ${{ secrets.MY_TOKEN }} 
+          token: ${{ secrets.MY_TOKEN }}
       - name: Import key
-        env: 
+        env:
           # Base64-encoded secret key for the fingerprint in signing-key.fingerprint.
-          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}      
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
         run: |
           echo -n "$PRIVATE_KEY" | base64 --decode | gpg --pinentry-mode loopback --batch --import
       - name: Install asdf & tools
@@ -27,7 +27,7 @@ jobs:
         run: |
           uv sync
       - name: Update packages
-        env: 
+        env:
             KEY_PASSPHRASE: ${{ secrets.KEY_PASSPHRASE }}
         run: |
             set +e

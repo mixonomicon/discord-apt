@@ -1,5 +1,7 @@
 SIGNING_KEY_FINGERPRINT := $(strip $(shell cat signing-key.fingerprint))
 
+.PHONY: sync force_get_new_package get_new_package test
+
 debian/Packages: debian/pool/*.deb
 	cd debian && dpkg-scanpackages --multiversion . > Packages
 
@@ -13,19 +15,20 @@ debian/Release.gz: debian/Release
 	cd debian && gzip -9c Release > Release.gz
 
 debian/Release.gpg: debian/Release signing-key.fingerprint
-	@cd debian && printf '%s\n' "$$KEY_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -abs -o Release.gpg --local-user "$(SIGNING_KEY_FINGERPRINT)" Release
+	@cd debian && printf '%s\n' "$$KEY_PASSPHRASE" | \
+		gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -abs -o Release.gpg --local-user "$(SIGNING_KEY_FINGERPRINT)" Release
 
 .venv/bin/python:
 	uv venv
 
-sync: .venv/bin/python requirements.txt
-	uv pip sync --strict requirements.txt
-
-requirements.txt: requirements.in .venv/bin/python
-	uv pip compile requirements.in -o requirements.txt --python-version 3.14
+sync:
+	uv sync --frozen
 
 force_get_new_package: sync
 	.venv/bin/python get_new_package.py --force
 
 get_new_package: sync
 	.venv/bin/python get_new_package.py
+
+test: .venv/bin/python
+	.venv/bin/python -m unittest discover -s tests -v
