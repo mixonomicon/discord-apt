@@ -56,25 +56,6 @@ Description: Chat for Communities and Friends
  hang out, and stay close with your friends and communities.
 
 Package: discord-canary
-Version: 1.0.2591
-Architecture: amd64
-Maintainer: Discord Maintainer Team <noreply@discord.com>
-Installed-Size: 9944
-Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2
-Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
-Filename: pool/discord-canary-1.0.2591.deb
-Size: 4678988
-MD5sum: cee2b9c37648c3920d54a5c47119952a
-SHA1: 0a438dd7bd215ff7272c5d2ec06b52dd29b6a510
-SHA256: f468fb7d0201581d33c83a8138b31ea2d3b4e5515598646817b867155ddceb71
-Section: net
-Priority: optional
-Homepage: https://discord.com
-Description: Chat for Communities and Friends
- Discord is the easiest way to communicate over voice, video, and text. Chat,
- hang out, and stay close with your friends and communities.
-
-Package: discord-canary
 Version: 1.0.2592
 Architecture: amd64
 Maintainer: Discord Maintainer Team <noreply@discord.com>
@@ -105,6 +86,25 @@ Size: 4678980
 MD5sum: e36e7a8cbd043039da61d536bdecd197
 SHA1: f84dff633ea81613330562ea3fe42c18bbcd40fe
 SHA256: 64fc9005a76017bbf5a16f5bae97cdd597ed23feec2a4f9daa0203d935479265
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+
+Package: discord-canary
+Version: 1.0.2596
+Architecture: amd64
+Maintainer: Discord Maintainer Team <noreply@discord.com>
+Installed-Size: 9944
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Filename: pool/discord-canary-1.0.2596.deb
+Size: 4679030
+MD5sum: 89ed5b1f91d45c015bdce894b3bd1586
+SHA1: bdc88df94d9ae39a147c2dc97a31127e6c0da360
+SHA256: 190675b7ec3882ca3a7856c3f17851d22c0a5a1a13b8317f21e8b68e2675abb3
 Section: net
 Priority: optional
 Homepage: https://discord.com
