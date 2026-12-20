@@ -38,6 +38,7 @@ These instructions apply throughout this repository. Read this file before worki
 | File or directory | Responsibility |
 | --- | --- |
 | `README.md` | User setup, maintenance, signing, and hosting instructions |
+| `docs/tasks.md` | Outstanding maintenance work, including root-directory cleanup |
 | `install.sh` | POSIX shell installer for the repository configuration |
 | `discord.sources` | Public Deb822 APT source configuration |
 | `discord-apt.gpg.asc` | Standalone ASCII public key used by installation |
@@ -48,7 +49,7 @@ These instructions apply throughout this repository. Read this file before worki
 | `check_publication.py` | Check the live marker before skipping an unchanged scheduled release |
 | `stable_packages.json`, `ptb_packages.json`, `canary_packages.json` | Retained package filenames and official download URLs |
 | `debian/pool/` | Downloaded application `.deb` files, ignored by Git |
-| `debian/Packages`, `Packages.gz`, `Release`, `Release.gpg`, `Release.gz` | Generated, tracked APT metadata under `debian/` |
+| `debian/Packages`, `Packages.gz`, `Release`, `Release.gpg`, `Release.gz`, `InRelease` | Generated, tracked APT metadata under `debian/` |
 | `Makefile` | Index generation, signing, environment synchronization, and tests |
 | `pyproject.toml`, `uv.lock`, `.tool-versions` | Python dependencies and current toolchain configuration |
 | `tests/` | Isolated installer, release-selection, and repository integration tests |
@@ -100,11 +101,13 @@ These instructions apply throughout this repository. Read this file before worki
    `publication.json` marker. Missing, invalid, different, or unreachable markers require another attempt; pushes and manual runs always attempt publication.
 3. `get_new_package.py --download-only` downloads exactly the saved manifest selection into `debian/pool/`, without discovering releases. Running
    with no arguments discovers releases and downloads on a change; a no-op returns `2`. Imports do not perform network requests or writes.
-4. `make debian/Release.gpg` uses `repository.py build` to scan only selected packages, compress the index, and generate `Release` and `Release.gz`
-   together. `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. It signs when no valid signature exists.
-   Identical indexes retain the existing release date, metadata bytes, and signature, including on documentation-only pushes.
-5. `make stage` copies the explicit publication allowlist in `repository.py` into a fresh `site/` directory. It verifies the signature and full fingerprint,
-   index checksums, compressed metadata, exact manifest/index package set, and every package's size and SHA-256 before exposing the directory.
+4. `make sign` uses `repository.py build` to scan only selected packages, compress the index, and generate `Release` and `Release.gz` together.
+   `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. Both `Release.gpg` and clearsigned `InRelease` sign the
+   same metadata; missing, invalid, or inconsistent signatures are regenerated. The existing `make debian/Release.gpg` target also signs both formats.
+   Identical indexes retain the existing release date, metadata bytes, and valid signatures, including on documentation-only pushes.
+5. `make stage` copies the explicit publication allowlist in `repository.py` into a fresh `site/` directory. It verifies both signatures and full
+   fingerprints, requires recovered `InRelease` text to exactly match `Release`, and checks index checksums, compressed metadata, the exact
+   manifest/index package set, and every package's size and SHA-256 before exposing the directory.
    It refuses to replace an existing output directory; use `repository.py stage --output PATH` for another fresh destination.
 6. The build job commits only manifests and generated metadata with `GITHUB_TOKEN`, then uploads the staged Pages artifact. Application `.deb` files
    remain excluded from Git. The deploy job publishes that artifact without source checkout, release discovery, package fetching, or signing secrets.
@@ -140,6 +143,8 @@ Update this section as these limitations are resolved; do not accumulate a recor
   gpgv --keyring "$PWD/discord-apt.gpg" debian/Release.gpg debian/Release
   ```
 
+- Verify `InRelease`, including its full signer fingerprint and agreement with `Release`, with
+  `.venv/bin/python repository.py verify-signature --signature InRelease`. Keep both signing formats in metadata commits and publication inputs.
 - Regenerate affected APT metadata together when the package set changes. Ensure indexes describe the actual bytes being published. Avoid modifying or
   re-signing generated artifacts for unrelated documentation/source changes.
 - Publish only the verified `site/` artifact, using the allowlist in `repository.py`. Keep private, local, and temporary material out of committed files

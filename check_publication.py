@@ -11,7 +11,11 @@ PUBLICATION_URL = f"https://mixonomicon.github.io/discord-apt/{PUBLICATION_MARKE
 
 
 def is_published(root: Path) -> bool:
-    expected = {"schema": 1, "snapshot": snapshot_id(root)}
+    try:
+        expected = {"schema": 1, "snapshot": snapshot_id(root)}
+    except FileNotFoundError as error:
+        print(f"Snapshot input is missing; retrying publication: {error.filename}")
+        return False
     try:
         response = requests.get(PUBLICATION_URL, timeout=(5, 15), headers={"Cache-Control": "no-cache"})
         response.raise_for_status()

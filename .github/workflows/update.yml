@@ -79,7 +79,7 @@ jobs:
         env:
           GNUPGHOME: ${{ runner.temp }}/discord-apt-gnupg
           KEY_PASSPHRASE: ${{ secrets.KEY_PASSPHRASE }}
-        run: make debian/Release.gpg
+        run: make sign
       - name: Stage and verify the publication snapshot
         if: steps.selection.outputs.publish == 'true'
         run: make stage
@@ -89,7 +89,7 @@ jobs:
           git config --local user.email 'mixonomicon@users.noreply.github.com'
           git config --local user.name 'mixonomicon-repo-bot'
           git add stable_packages.json ptb_packages.json canary_packages.json
-          git add debian/Packages debian/Packages.gz debian/Release debian/Release.gz debian/Release.gpg
+          git add debian/Packages debian/Packages.gz debian/Release debian/Release.gz debian/Release.gpg debian/InRelease
           if ! git diff --cached --quiet; then
             git commit -m 'Update Discord APT snapshot'
           fi

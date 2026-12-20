@@ -105,7 +105,8 @@ The release workflow normally handles updates. To build a snapshot locally, inst
    - Exit code 2 means no new releases were selected. To download the saved manifests anyway, use
      `.venv/bin/python get_new_package.py --download-only`; this does not query the latest-release endpoints.
 3. Configure the signing key and export `KEY_PASSPHRASE` as described below.
-4. `make debian/Release.gpg` to build all metadata together and sign it. Unchanged metadata retains its existing date and valid signature.
+4. `make sign` to build all metadata together and generate both `Release.gpg` and `InRelease`. Unchanged metadata retains its date and valid
+   signatures. The existing `make debian/Release.gpg` target also generates both formats.
 5. `make stage` to copy and verify the publication snapshot in a fresh `site/` directory. It refuses to overwrite an existing output directory;
    choose another with `.venv/bin/python repository.py stage --output /path/to/fresh-directory`.
 6. Review and commit the channel manifests and generated metadata, then push to `main`. The release workflow builds and deploys a verified snapshot.
@@ -120,9 +121,12 @@ The build job queries each channel's latest-release endpoint once and retains up
 exactly the URLs saved in those manifests. New package filenames include the channel where applicable; existing manifest filenames are preserved.
 Only selected packages enter the new index, so stale files in a local pool do not enter a release.
 
-The build job creates `Packages`, `Packages.gz`, `Release`, `Release.gz`, and the detached signature. `Release` describes the two package indexes;
-it never includes a checksum of itself. Before uploading, staging verifies the signature and its full fingerprint, index checksums, compressed
-metadata, and every indexed package's size and SHA-256. A failure prevents the artifact from being published.
+The build job creates `Packages`, `Packages.gz`, `Release`, `Release.gz`, `Release.gpg`, and `InRelease`. `Release` describes the two package indexes;
+it never includes a checksum of itself. `InRelease` combines that metadata with a readable signature, which APT prefers. The detached `Release.gpg`
+signature remains available for compatibility.
+
+Before uploading, staging verifies both signatures and their full fingerprints, confirms the metadata recovered from `InRelease` exactly matches
+`Release`, and checks index checksums, compressed metadata, and every indexed package's size and SHA-256. A failure prevents publication.
 
 The `site/` artifact contains only the APT metadata, selected packages, public keys, installation files, and public documentation listed in
 `repository.py`. The deployment job publishes that exact artifact. It does not check out the source, discover releases, download packages, or sign
@@ -150,7 +154,8 @@ make test
 
 Tests require `dpkg-dev`, GnuPG, and `make` for repository integration checks. They use mocked HTTP requests, disposable Debian packages, and a
 temporary test signing key. An APT compatibility check uses only temporary configuration, state, and cache directories with a local file source.
-Installer tests mock system commands. Tests do not require root, access the network, use the production private key, or change the machine's APT setup.
+It checks both preferred `InRelease` use and detached-signature fallback. Installer tests mock system commands. Tests do not require root, access
+the network, use the production private key, or change the machine's APT setup.
 
 ## Repository signing and hosting
 

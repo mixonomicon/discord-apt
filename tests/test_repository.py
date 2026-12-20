@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from repository import (
     BUILD_INPUTS, CHANNELS, METADATA, PUBLICATION_MARKER, PUBLIC_FILES, ROOT,
-    build_metadata, control_records, package_records, selected_packages, snapshot_id, stage_snapshot,
+    build_metadata, control_records, package_records, selected_packages, snapshot_id, stage_snapshot, verify_signature,
 )
 
 
@@ -89,6 +89,11 @@ class RepositoryTests(unittest.TestCase):
     def sign(self):
         self.gpg("--pinentry-mode", "loopback", "--passphrase", "", "--local-user", self.fingerprint,
                  "--armor", "--detach-sign", "--output", str(self.debian / "Release.gpg"), str(self.debian / "Release"))
+        self.sign_inrelease(self.debian / "Release")
+
+    def sign_inrelease(self, source):
+        self.gpg("--pinentry-mode", "loopback", "--passphrase", "", "--local-user", self.fingerprint,
+                 "--clearsign", "--output", str(self.debian / "InRelease"), str(source))
 
     def test_publishes_exact_snapshot_and_excludes_private_or_stale_files(self):
         for name in (".signing/fake-private-key", ".venv/fake-local-file", ".git/fake-config", "unexpected.txt", "debian/pool/stale.deb"):
@@ -120,6 +125,8 @@ class RepositoryTests(unittest.TestCase):
             "package index": ("Packages", lambda data: data.replace(b"Description", b"DescriptioN", 1)),
             "compressed index": ("Packages.gz", lambda data: data + b"corrupt"),
             "release signature": ("Release.gpg", lambda data: b"invalid signature"),
+            "clearsigned release": ("InRelease", lambda data: data.replace(b"Architectures: amd64", b"Architectures: arm64")),
+            "missing clearsigned release": ("InRelease", None),
             "signed release": ("Release", lambda data: data + b"Unexpected: tampering\n"),
             "compressed release": ("Release.gz", lambda data: gzip.compress(b"stale Release", mtime=0)),
         }
@@ -149,7 +156,18 @@ class RepositoryTests(unittest.TestCase):
 
     def test_signature_must_match_the_configured_full_fingerprint(self):
         (self.root / "signing-key.fingerprint").write_text("0" * 40 + "\n")
+        for signature in ("Release.gpg", "InRelease"):
+            with self.subTest(signature=signature), self.assertRaisesRegex(ValueError, "does not match signing-key.fingerprint"):
+                verify_signature(self.root, signature)
         with self.assertRaisesRegex(ValueError, "does not match signing-key.fingerprint"):
+            stage_snapshot(self.root, self.root / "site")
+        self.assertFalse((self.root / "site").exists())
+
+    def test_validly_signed_inrelease_with_different_content_is_rejected(self):
+        different = self.root / "different-release"
+        different.write_bytes((self.debian / "Release").read_bytes() + b"Label: Different snapshot\n")
+        self.sign_inrelease(different)
+        with self.assertRaisesRegex(ValueError, "InRelease content does not match Release"):
             stage_snapshot(self.root, self.root / "site")
         self.assertFalse((self.root / "site").exists())
 
@@ -161,24 +179,32 @@ class RepositoryTests(unittest.TestCase):
         after = {name: ((self.debian / name).read_bytes(), (self.debian / name).stat().st_mtime_ns) for name in METADATA}
         self.assertEqual(before, after)
 
-    def test_make_reuses_valid_signature_and_replaces_invalid_signature(self):
+    def test_make_reuses_valid_signatures_and_repairs_invalid_or_missing_signatures(self):
         shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
         shutil.copyfile(ROOT / "repository.py", self.root / "repository.py")
         interpreter = self.root / ".venv/bin/python"
         interpreter.parent.mkdir(parents=True)
         interpreter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
         interpreter.chmod(0o755)
-        signature = self.debian / "Release.gpg"
-        before = signature.read_bytes(), signature.stat().st_mtime_ns
-        for corrupt in (False, True):
-            if corrupt:
-                signature.write_text("invalid signature")
-            result = subprocess.run(["make", "debian/Release.gpg"], cwd=self.root,
+        signatures = ("Release.gpg", "InRelease")
+        cases = ((None, False, "sign"), ("Release.gpg", False, "debian/Release.gpg"),
+                 ("InRelease", False, "debian/InRelease"), ("InRelease", True, "sign"))
+        for damaged, missing, target in cases:
+            before = {name: ((self.debian / name).read_bytes(), (self.debian / name).stat().st_mtime_ns) for name in signatures}
+            if damaged:
+                if missing:
+                    (self.debian / damaged).unlink()
+                else:
+                    (self.debian / damaged).write_text("invalid signature")
+            result = subprocess.run(["make", target], cwd=self.root,
                                     env={**os.environ, "GNUPGHOME": str(self.key_home), "KEY_PASSPHRASE": ""},
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
-            if not corrupt:
-                self.assertEqual((signature.read_bytes(), signature.stat().st_mtime_ns), before)
+            for name in signatures:
+                verify_signature(self.root, name)
+                if name != damaged:
+                    signature = self.debian / name
+                    self.assertEqual((signature.read_bytes(), signature.stat().st_mtime_ns), before[name])
         stage_snapshot(self.root, self.root / "site")
 
     def test_existing_publication_directory_is_preserved(self):
@@ -191,9 +217,29 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(marker.read_text(), "existing output")
 
     @unittest.skipUnless(shutil.which("apt-get"), "APT compatibility check requires apt-get")
-    def test_apt_accepts_the_signed_flat_repository_without_host_configuration(self):
+    def test_apt_prefers_inrelease_without_detached_signature_fallback(self):
         output = self.root / "site"
         stage_snapshot(self.root, output)
+        result, lists = self.apt_update(output)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("W:", result.stderr)
+        names = {path.name for path in lists.iterdir()}
+        self.assertTrue(any(name.endswith("_InRelease") for name in names))
+        self.assertFalse(any(name.endswith(("_Release", "_Release.gpg")) for name in names))
+        self.assertTrue(any("Packages" in name for name in names))
+        self.assertNotRegex(result.stdout, r"(?m)^Ign:\d+ .*InRelease")
+
+    @unittest.skipUnless(shutil.which("apt-get"), "APT compatibility check requires apt-get")
+    def test_apt_can_still_use_release_and_detached_signature(self):
+        output = self.root / "site"
+        stage_snapshot(self.root, output)
+        (output / "debian/InRelease").unlink()
+        result, lists = self.apt_update(output)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("W:", result.stderr)
+        self.assertTrue(any(path.name.endswith("_Release") for path in lists.iterdir()))
+
+    def apt_update(self, output):
         apt = self.root / "isolated-apt"
         (apt / "lists/partial").mkdir(parents=True)
         (apt / "cache/archives/partial").mkdir(parents=True)
@@ -214,9 +260,7 @@ class RepositoryTests(unittest.TestCase):
             command.extend(["-o", f"{name}={value}"])
         result = subprocess.run([*command, "update"], env={**os.environ, "APT_CONFIG": str(config)},
                                 capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("W:", result.stderr)
-        self.assertTrue(any("Packages" in path.name for path in (apt / "lists").iterdir()))
+        return result, apt / "lists"
 
 
 class SelectionValidationTests(unittest.TestCase):

@@ -61,8 +61,15 @@ class PublicationTests(unittest.TestCase):
                 with patch("check_publication.requests.get", **kwargs):
                     self.assertFalse(is_published(self.root))
 
+    def test_missing_inrelease_requires_publication_before_checking_the_live_marker(self):
+        (self.root / "debian/InRelease").unlink()
+        with patch("check_publication.requests.get") as fetch:
+            self.assertFalse(is_published(self.root))
+            fetch.assert_not_called()
+
     def test_changes_to_packages_documentation_or_build_inputs_need_publication(self):
-        for name in ("stable_packages.json", "debian/Release", "README.md", "discord-apt.gpg", "repository.py", ".github/workflows/update.yml"):
+        for name in ("stable_packages.json", "debian/Release", "debian/InRelease", "README.md", "discord-apt.gpg",
+                     "repository.py", ".github/workflows/update.yml"):
             with self.subTest(name=name):
                 path = self.root / name
                 before = path.read_bytes()

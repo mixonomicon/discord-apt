@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 CHANNELS = {"stable": "discord", "ptb": "discord-ptb", "canary": "discord-canary"}
 INDEXES = ("Packages", "Packages.gz")
-METADATA = (*INDEXES, "Release", "Release.gz", "Release.gpg")
+METADATA = (*INDEXES, "Release", "Release.gz", "Release.gpg", "InRelease")
 PUBLIC_FILES = (
     "README.md", "LICENSE", "COPYRIGHT", "CONTRIBUTORS", "install.sh", "discord.sources",
     "discord-apt.gpg", "discord-apt.gpg.asc", "signing-key.fingerprint", "debian/pool/README.md",
@@ -145,25 +145,35 @@ def check_file(path: Path, size: str, digest: str, algorithm: str = "sha256") ->
         raise ValueError(f"{algorithm.upper()} mismatch: {path}")
 
 
-def verify_signature(root: Path) -> None:
+def verify_signature(root: Path, signature: str = "Release.gpg") -> None:
+    if signature not in ("Release.gpg", "InRelease"):
+        raise ValueError(f"Unsupported signature format: {signature}")
     debian = root / "debian"
     expected = (root / "signing-key.fingerprint").read_text().strip().upper()
     if not re.fullmatch(r"(?:[0-9A-F]{40}|[0-9A-F]{64})", expected):
         raise ValueError("Invalid signing-key.fingerprint")
     with tempfile.TemporaryDirectory(prefix="discord-verify-") as key_home:
+        if signature == "InRelease":
+            recovered = Path(key_home) / "Release"
+            arguments = ["--output", str(recovered), str(debian / signature)]
+        else:
+            arguments = [str(debian / signature), str(debian / "Release")]
         status = command_output(
             ["gpgv", "--homedir", key_home, "--status-fd", "1", "--keyring", str((root / "discord-apt.gpg").resolve()),
-             str(debian / "Release.gpg"), str(debian / "Release")],
+             *arguments],
         ).decode()
+        if signature == "InRelease" and recovered.read_bytes() != (debian / "Release").read_bytes():
+            raise ValueError("InRelease content does not match Release")
     signatures = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
     # VALIDSIG identifies both the signing key and, when signing with a subkey, its primary key.
     if not any(expected in (fields[2], fields[-1]) for fields in signatures):
-        raise ValueError("Release signature does not match signing-key.fingerprint")
+        raise ValueError(f"{signature} signature does not match signing-key.fingerprint")
 
 
 def verify_snapshot(root: Path, expected: set[str]) -> None:
     debian = root / "debian"
     verify_signature(root)
+    verify_signature(root, "InRelease")
     releases = control_records((debian / "Release").read_text())
     if len(releases) != 1:
         raise ValueError("Expected one Release record")
@@ -215,13 +225,14 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("build", "stage", "verify-signature"))
     parser.add_argument("--output", type=Path, default=ROOT / "site")
+    parser.add_argument("--signature", choices=("Release.gpg", "InRelease"), default="Release.gpg")
     args = parser.parse_args(argv)
     if args.command == "build":
         build_metadata(ROOT)
     elif args.command == "stage":
         stage_snapshot(ROOT, args.output.resolve())
     else:
-        verify_signature(ROOT)
+        verify_signature(ROOT, args.signature)
 
 
 if __name__ == "__main__":
