@@ -3,16 +3,17 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
+import tempfile
 from urllib.parse import urlsplit
 
 from packaging.version import Version
 import requests
 
-from repository import CHANNELS, ROOT, selected_packages
+from repository import CHANNELS, ROOT, check_file, command_output, control_records, selected_packages
 
 
 MAX_PACKAGES = 3
+REQUEST_TIMEOUT = (10, 60)  # Connection timeout and maximum idle time between received chunks.
 DOWNLOAD_URL = "https://discord.com/api/downloads/distributions/app/installers/latest?arch=x64&channel={channel}&platform=linux&format=deb"
 
 
@@ -24,9 +25,9 @@ def discover(root: Path) -> bool:
     for channel, package in CHANNELS.items():
         manifest = root / f"{channel}_packages.json"
         existing = json.loads(manifest.read_text())
-        response = requests.get(DOWNLOAD_URL.format(channel=channel), allow_redirects=False)
-        response.raise_for_status()
-        url = response.headers["Location"]
+        with requests.get(DOWNLOAD_URL.format(channel=channel), allow_redirects=False, timeout=REQUEST_TIMEOUT) as response:
+            response.raise_for_status()
+            url = response.headers["Location"]
         version = Version(urlsplit(url).path.split("/")[-2])
         # Preserve existing filenames; give new versions channel-specific names to avoid pool collisions.
         filename = next((name for name, old_url in existing.items() if old_url == url), f"{package}-{version}.deb")
@@ -41,18 +42,51 @@ def discover(root: Path) -> bool:
     return changed
 
 
+def validate_package(path: Path, package: str, version: str, record: dict[str, str] | None) -> None:
+    """Read package metadata and the payload archive without extracting files or running package scripts."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing or nonregular package: {path}")
+    if record is not None:
+        check_file(path, record["Size"], record["SHA256"])
+    fields = control_records(command_output(["dpkg-deb", "--field", str(path), "Package", "Version", "Architecture"], timeout=60).decode())
+    expected = {"Package": package, "Version": version, "Architecture": "amd64"}
+    if fields != [expected]:
+        raise ValueError(f"Unexpected package identity in {path}: expected {expected}, got {fields}")
+    # Reading control fields alone would accept a package with a truncated or corrupt data archive.
+    command_output(["dpkg-deb", "--contents", str(path)], timeout=120)
+
+
 def download_selected(root: Path) -> None:
     """Download the saved selection without contacting any latest-release endpoint."""
     pool = root / "debian/pool"
     pool.mkdir(parents=True, exist_ok=True)
-    for filename, url in selected_packages(root).items():
+    selected = selected_packages(root)
+    identities = {name: package for channel, package in CHANNELS.items() for name in json.loads((root / f"{channel}_packages.json").read_text())}
+    index = root / "debian/Packages"
+    indexed = {record["Filename"]: record for record in control_records(index.read_text())} if index.exists() else {}
+    for filename, url in selected.items():
         destination = pool / filename
-        if destination.exists():
-            continue
+        package = identities[filename]  # The manifest defines the channel, including for legacy filenames.
+        version = filename.rsplit("-", 1)[-1].removesuffix(".deb")
+        record = indexed.get(f"pool/{filename}") or indexed.get(f"./pool/{filename}")
+        if destination.exists() or destination.is_symlink():
+            try:
+                validate_package(destination, package, version, record)
+            except ValueError as error:
+                print(f"Replacing invalid cached {filename}: {error}")
+            else:
+                continue
         print("getting", filename)
-        with requests.get(url, stream=True) as response:
-            with destination.open("wb") as output:
-                shutil.copyfileobj(response.raw, output)
+        with tempfile.TemporaryDirectory(prefix=f".{filename}-", dir=pool) as temporary_directory:
+            temporary = Path(temporary_directory) / filename
+            with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT) as response:
+                response.raise_for_status()
+                with temporary.open("wb") as output:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        output.write(chunk)
+            validate_package(temporary, package, version, record)
+            temporary.chmod(0o644)
+            temporary.replace(destination)
 
 
 def main(argv=None, root: Path = ROOT) -> int:

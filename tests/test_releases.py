@@ -1,11 +1,9 @@
 """Exercise release selection and fetching without contacting Discord."""
 
-from io import BytesIO
 import json
 from pathlib import Path
 import runpy
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -30,9 +28,12 @@ class ReleaseTests(unittest.TestCase):
         return f"https://downloads.example.invalid/{channel}/{version}/Discord.deb"
 
     def latest(self, url, **kwargs):
-        self.assertEqual(kwargs, {"allow_redirects": False})
+        self.assertEqual(kwargs, {"allow_redirects": False, "timeout": get_new_package.REQUEST_TIMEOUT})
         channel = parse_qs(urlsplit(url).query)["channel"][0]
-        return SimpleNamespace(headers={"Location": self.url(channel, "1.0.4")}, raise_for_status=lambda: None)
+        response = MagicMock()
+        response.headers = {"Location": self.url(channel, "1.0.4")}
+        response.__enter__.return_value = response
+        return response
 
     def test_upstream_change_after_selection_cannot_change_downloads(self):
         with patch("get_new_package.requests.get", side_effect=self.latest) as discover:
@@ -49,14 +50,14 @@ class ReleaseTests(unittest.TestCase):
             # Latest is now 1.0.5. Any attempt to rediscover it must fail this test.
             self.assertNotIn("/latest?", url)
             self.assertIn(url, selected.values())
-            self.assertEqual(kwargs, {"stream": True})
+            self.assertEqual(kwargs, {"stream": True, "timeout": get_new_package.REQUEST_TIMEOUT})
             response = MagicMock()
-            response.raw = BytesIO(url.encode())
+            response.iter_content.return_value = [url.encode()]
             response.__enter__.return_value = response
             return response
 
         before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
-        with patch("get_new_package.requests.get", side_effect=download) as fetch:
+        with patch("get_new_package.requests.get", side_effect=download) as fetch, patch("get_new_package.validate_package"):
             self.assertEqual(get_new_package.main(["--download-only"], self.root), 0)
             self.assertEqual(fetch.call_count, len(selected))
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
@@ -79,10 +80,18 @@ class ReleaseTests(unittest.TestCase):
 
     def test_failed_discovery_does_not_save_a_partial_selection(self):
         before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
-        response = self.latest(get_new_package.DOWNLOAD_URL.format(channel="stable"), allow_redirects=False)
+        response = self.latest(get_new_package.DOWNLOAD_URL.format(channel="stable"), allow_redirects=False, timeout=get_new_package.REQUEST_TIMEOUT)
         with patch("get_new_package.requests.get", side_effect=[response, requests.HTTPError("upstream failure")]):
             with self.assertRaises(requests.HTTPError):
                 get_new_package.main(["--discover-only"], self.root)
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
+
+    def test_discovery_timeout_does_not_save_a_partial_selection(self):
+        before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
+        with patch("get_new_package.requests.get", side_effect=requests.ConnectTimeout("upstream unavailable")) as fetch:
+            with self.assertRaises(requests.ConnectTimeout):
+                get_new_package.discover(self.root)
+        self.assertEqual(fetch.call_args.kwargs["timeout"], get_new_package.REQUEST_TIMEOUT)
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
 
     def test_import_has_no_network_or_update_side_effects(self):

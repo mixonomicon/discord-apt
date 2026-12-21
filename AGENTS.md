@@ -101,6 +101,10 @@ These instructions apply throughout this repository. Read this file before worki
    `publication.json` marker. Missing, invalid, different, or unreachable markers require another attempt; pushes and manual runs always attempt publication.
 3. `get_new_package.py --download-only` downloads exactly the saved manifest selection into `debian/pool/`, without discovering releases. Running
    with no arguments discovers releases and downloads on a change; a no-op returns `2`. Imports do not perform network requests or writes.
+   Discovery and downloads use connection/read timeouts; HTTP errors stop the run. Downloads go into temporary directories in the pool and replace
+   their destination only after validation. `dpkg-deb` checks the channel's package name, selected version, `amd64` architecture, and payload archive
+   without extracting files or running package scripts. Cached files undergo the same checks; invalid files are fetched again. When the existing
+   `Packages` index describes a filename, both cached and fetched bytes must also match its size and SHA-256. Failed replacements preserve the old file.
 4. `make sign` uses `repository.py build` to scan only selected packages, compress the index, and generate `Release` and `Release.gz` together.
    `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. Both `Release.gpg` and clearsigned `InRelease` sign the
    same metadata; missing, invalid, or inconsistent signatures are regenerated. The existing `make debian/Release.gpg` target also signs both formats.
@@ -121,8 +125,8 @@ for actual permissions and secret use; do not assume remote settings or secret a
 
 ### Current implementation limitations
 
-- The downloader does not validate HTTP status for package bodies, use request timeouts, validate downloaded Debian files, or write downloads
-  atomically. Existing downloads are trusted by existence; metadata generation and staging fail on invalid or inconsistent snapshot inputs.
+- Packages absent from the existing index have no previously recorded checksum. Their first download relies on HTTPS and archive/identity checks;
+  these checks cannot establish publisher authenticity or detect every change to a well-formed archive. Existing indexed bytes are pinned by SHA-256.
 - Retained packages must remain downloadable upstream for a fresh build or scheduled publication retry. Unreachable or stale publication markers can
   cause extra publication attempts; they never cause a pending snapshot to be skipped.
 - The current Renovate configuration disables minor/patch updates and broadly enables automerge. These choices remain open to review.

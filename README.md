@@ -121,6 +121,15 @@ The build job queries each channel's latest-release endpoint once and retains up
 exactly the URLs saved in those manifests. New package filenames include the channel where applicable; existing manifest filenames are preserved.
 Only selected packages enter the new index, so stale files in a local pool do not enter a release.
 
+Discovery and downloads use connection and read timeouts, and HTTP errors stop the build. Each download stays in a temporary directory until
+`dpkg-deb` verifies its package name, version, architecture, and payload archive. Validation reads the archive without extracting files or running
+package scripts. Cached files undergo the same checks; invalid files are fetched again. Only validated downloads replace their destination, so a
+failed replacement preserves the existing file and removes temporary data.
+
+For packages already described by the tracked `Packages` index, cached and newly fetched bytes must also match its size and SHA-256. New versions
+have no previously recorded checksum; their first download relies on HTTPS and archive/identity checks. These checks do not establish publisher
+authenticity or detect every change to a well-formed archive. Package bytes remain unchanged throughout this process.
+
 The build job creates `Packages`, `Packages.gz`, `Release`, `Release.gz`, `Release.gpg`, and `InRelease`. `Release` describes the two package indexes;
 it never includes a checksum of itself. `InRelease` combines that metadata with a readable signature, which APT prefers. The detached `Release.gpg`
 signature remains available for compatibility.
