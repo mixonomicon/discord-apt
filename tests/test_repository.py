@@ -13,13 +13,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.full_packages import FULL_REVISION
 from scripts.repository import (
     BUILD_INPUTS, CHANNELS, METADATA, PUBLICATION_MARKER, PUBLIC_FILES, ROOT,
-    build_metadata, control_records, package_records, selected_packages, snapshot_id, stage_snapshot, verify_signature,
+    build_metadata, control_records, package_records, publication_packages, selected_packages, snapshot_id, stage_snapshot, verify_signature,
 )
 
 
-TOOLS_AVAILABLE = all(shutil.which(tool) for tool in ("dpkg-deb", "dpkg-scanpackages", "gpg", "gpgv", "make"))
+TOOLS_AVAILABLE = all(shutil.which(tool) for tool in ("ar", "dpkg-deb", "dpkg-scanpackages", "gpg", "gpgv", "make"))
 
 
 @unittest.skipUnless(TOOLS_AVAILABLE, "Repository integration tests require dpkg-dev, GnuPG, and make")
@@ -106,7 +107,7 @@ class RepositoryTests(unittest.TestCase):
         output = self.root / "site"
         with patch("requests.get", side_effect=AssertionError("Staging must not access the network")):
             stage_snapshot(self.root, output)
-        expected = {*PUBLIC_FILES.values(), *(f"debian/{name}" for name in METADATA), *(f"debian/pool/{name}" for name in selected_packages(self.root))}
+        expected = {*PUBLIC_FILES.values(), *(f"debian/{name}" for name in METADATA), *(f"debian/pool/{name}" for name in publication_packages(self.root))}
         actual = {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected | {PUBLICATION_MARKER})
         self.assertTrue({"discord.sources", "discord-apt.gpg", "discord-apt.gpg.asc", "signing-key.fingerprint"} <= actual)
@@ -245,7 +246,60 @@ class RepositoryTests(unittest.TestCase):
         self.assertNotIn("W:", result.stderr)
         self.assertTrue(any(path.name.endswith("_Release") for path in lists.iterdir()))
 
-    def apt_update(self, output):
+    @unittest.skipUnless(shutil.which("apt-get"), "APT compatibility check requires apt-get")
+    def test_apt_full_variants_require_fonts_switch_exclusively_and_allow_other_channels(self):
+        self.make_deb("fonts.deb", "fonts-noto-color-emoji", "1.0.0")
+        dependency_repository = self.root / "dependencies"
+        dependency_repository.mkdir()
+        font = dependency_repository / "fonts.deb"
+        (self.pool / "fonts.deb").rename(font)
+        index = subprocess.run(["dpkg-scanpackages", "."], cwd=dependency_repository, capture_output=True, check=True, timeout=30).stdout
+        (dependency_repository / "Packages").write_bytes(index)
+        output = self.root / "site"
+        stage_snapshot(self.root, output)
+        result, _ = self.apt_update(output, dependency_repository)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        def simulate(installed, *packages):
+            status = ""
+            for archive in installed:
+                control = subprocess.run(["dpkg-deb", "--field", str(archive)], capture_output=True, check=True, timeout=30).stdout.decode()
+                status += control.rstrip() + "\nStatus: install ok installed\n\n"
+            (self.root / "isolated-apt/status").write_text(status)
+            return subprocess.run([*self.apt_command, "--simulate", "install", *packages], env=self.apt_environment,
+                                  capture_output=True, text=True, timeout=30)
+
+        result = simulate([], "discord-full")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Inst fonts-noto-color-emoji ", result.stdout)
+        self.assertIn("Inst discord-full ", result.stdout)
+        self.assertNotIn("Inst discord ", result.stdout)
+        result = simulate([self.pool / "discord-1.0.1.deb"], "discord-full")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Remv discord ", result.stdout)
+        self.assertIn("Inst discord-full ", result.stdout)
+        installed = [self.pool / f"discord-full-1.0.1+full{FULL_REVISION}.deb", font]
+        result = simulate(installed, "discord=1.0.2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Remv discord-full ", result.stdout)
+        self.assertIn("Inst discord ", result.stdout)
+        result = simulate(installed, "discord", "discord-full-")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Remv discord-full ", result.stdout)
+        self.assertIn("Inst discord ", result.stdout)
+        result = simulate(installed, "discord-full")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"Inst discord-full [1.0.1+full{FULL_REVISION}] (1.0.2+full{FULL_REVISION}", result.stdout)
+        for package in CHANNELS.values():
+            with self.subTest(conflict=package):
+                result = simulate([], f"{package}=1.0.2", f"{package}-full")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = simulate([], "discord-full", "discord-canary-full", "discord-ptb")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for package in ("discord-full", "discord-canary-full", "discord-ptb"):
+            self.assertIn(f"Inst {package} ", result.stdout)
+
+    def apt_update(self, output, dependency_repository=None):
         apt = self.root / "isolated-apt"
         (apt / "lists/partial").mkdir(parents=True)
         (apt / "cache/archives/partial").mkdir(parents=True)
@@ -256,6 +310,9 @@ class RepositoryTests(unittest.TestCase):
         config.write_text(f'Dir::Etc "{apt}";\nDir::Etc::main "empty.conf";\nDir::Etc::parts "apt.conf.d";\n')
         sources = apt / "sources.list"
         sources.write_text(f"deb [arch=amd64 signed-by={output / 'discord-apt.gpg'}] {output.as_uri()}/debian/ ./\n")
+        if dependency_repository is not None:
+            with sources.open("a") as source:
+                source.write(f"deb [trusted=yes arch=amd64] {dependency_repository.as_uri()}/ ./\n")
         options = {
             "Dir::Etc::sourcelist": sources, "Dir::Etc::sourceparts": "-", "Dir::State::lists": apt / "lists",
             "Dir::State::status": apt / "status", "Dir::Cache": apt / "cache", "Dir::Cache::pkgcache": "",
@@ -264,7 +321,9 @@ class RepositoryTests(unittest.TestCase):
         command = ["apt-get"]
         for name, value in options.items():
             command.extend(["-o", f"{name}={value}"])
-        result = subprocess.run([*command, "update"], env={**os.environ, "APT_CONFIG": str(config)},
+        self.apt_command = command
+        self.apt_environment = {**os.environ, "APT_CONFIG": str(config)}
+        result = subprocess.run([*command, "update"], env=self.apt_environment,
                                 capture_output=True, text=True, timeout=30)
         return result, apt / "lists"
 

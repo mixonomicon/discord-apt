@@ -32,7 +32,7 @@ PUBLIC_FILES = {
 }
 PUBLICATION_MARKER = "publication.json"
 BUILD_INPUTS = (
-    "scripts/__init__.py", "scripts/repository.py", "scripts/get_new_package.py", "scripts/check_publication.py",
+    "scripts/__init__.py", "scripts/repository.py", "scripts/get_new_package.py", "scripts/check_publication.py", "scripts/full_packages.py",
     "Makefile", "pyproject.toml", "uv.lock", ".tool-versions", ".github/workflows/update.yml",
 )
 SNAPSHOT_INPUTS = (
@@ -66,6 +66,13 @@ def selected_packages(root: Path) -> dict[str, str]:
                 raise ValueError(f"Package filename occurs in multiple channels: {name}")
             selected[name] = url
     return selected
+
+
+def publication_packages(root: Path) -> set[str]:
+    # Import at runtime: variant construction also uses the shared selection and control parsers in this module.
+    from scripts.full_packages import full_selection
+
+    return set(selected_packages(root)) | set(full_selection(root))
 
 
 def control_records(text: str) -> list[dict[str, str]]:
@@ -113,7 +120,10 @@ def command_output(command: list[str], **kwargs) -> bytes:
 
 def build_metadata(root: Path) -> None:
     """Scan only selected packages; stale pool files and previous metadata cannot enter the new indexes."""
-    selected = selected_packages(root)
+    from scripts.full_packages import build_full_packages
+
+    build_full_packages(root)
+    selected = publication_packages(root)
     debian = root / "debian"
     with tempfile.TemporaryDirectory(prefix="discord-index-") as temporary:
         scan = Path(temporary)
@@ -214,7 +224,7 @@ def stage_snapshot(root: Path, output: Path) -> None:
     """Copy an explicit allowlist, verify the copied bytes, then expose the completed directory."""
     if output.exists() or output.is_symlink():
         raise ValueError(f"Publication directory already exists: {output}; choose a fresh directory")
-    selected = selected_packages(root)
+    selected = publication_packages(root)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".discord-site-", dir=output.parent) as temporary:
         staged = Path(temporary)

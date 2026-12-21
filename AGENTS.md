@@ -14,8 +14,11 @@ These instructions apply throughout this repository. Read this file before worki
 
 - This is `mixonomicon/discord-apt`, independently maintained by `mixonomicon`. Its public repository URL is
   `https://github.com/mixonomicon/discord-apt`, and its APT endpoint is `https://mixonomicon.github.io/discord-apt/debian/`.
-- Rehost Discord's official Stable, PTB, and Canary Debian packages unchanged. The application packages are downloaded binaries; they are not built,
-  unpacked, patched, or repacked here.
+- Rehost Discord's official Stable, PTB, and Canary Debian packages unchanged, alongside repository-generated `-full` variants. Full variants change
+  control metadata and require `fonts-noto-color-emoji`; the original compressed application payload and other control files are preserved. Never
+  compile or patch Discord's code, extract application files, or execute upstream package scripts during repacking.
+- Each full variant provides, conflicts with, and replaces its matching official package; different channels can coexist. Preserve all upstream
+  dependencies, recommendations, control scripts, and notices. Attribute full variants to mixonomicon and retain the original maintainer metadata.
 - The supported application architecture is currently `amd64` (x86-64).
 - Users configure APT through manual instructions or `install.sh`. There is no repository-configuration `.deb` package or Debian packaging directory.
 - The repository code is AGPLv3; Discord's binaries retain their own terms. Preserve `LICENSE`, original notices in `COPYRIGHT`, and credit in
@@ -47,8 +50,9 @@ These instructions apply throughout this repository. Read this file before worki
 | `scripts/get_new_package.py` | Discover official releases once or download the saved selection |
 | `scripts/repository.py` | Build metadata, verify snapshots, and stage the publication allowlist |
 | `scripts/check_publication.py` | Check the live marker before skipping an unchanged scheduled release |
+| `scripts/full_packages.py` | Build deterministic full variants by changing control metadata while preserving the compressed payload |
 | `manifests/*_packages.json` | Retained package filenames and official download URLs for each channel |
-| `debian/pool/` | Downloaded application `.deb` files, ignored by Git |
+| `debian/pool/` | Downloaded originals and generated full `.deb` files, ignored by Git |
 | `debian/Packages`, `Packages.gz`, `Release`, `Release.gpg`, `Release.gz`, `InRelease` | Generated, tracked APT metadata under `debian/` |
 | `Makefile` | Index generation, signing, environment synchronization, and tests |
 | `pyproject.toml`, `uv.lock`, `.tool-versions` | Python dependencies and current toolchain configuration |
@@ -78,8 +82,9 @@ These instructions apply throughout this repository. Read this file before worki
 
 - `make test` invokes `.venv/bin/python -m unittest discover -s tests -v`. Installer tests mock system commands and use temporary directories. They do
   not require root, network access, or changes to the host's APT configuration.
-- Repository integration tests require `dpkg-dev`, GnuPG, and `make`. They build disposable packages and generate a temporary signing key, never use
-  production signing material, and check APT compatibility with a local file source and temporary configuration, state, and caches.
+- Repository integration tests require `dpkg-dev`, binutils (`ar`), GnuPG, and `make`. They build disposable packages and generate a temporary signing
+  key, never use production signing material, and check APT compatibility with local file sources and temporary configuration, state, and caches.
+  Simulate full-variant installation, replacement, conflicts, upgrades, and channel coexistence; never install test packages on the host.
 - Do not run `install.sh` against the developer machine just to validate a code change. Use isolated tests for privileged operations and failure cases.
 
 ## Installation behavior
@@ -114,13 +119,17 @@ These instructions apply throughout this repository. Read this file before worki
    Always validate restored packages, including exact cache hits. CI uses `--download-only --prune` to remove unselected `.deb` files only after all
    selected packages are valid, then saves a new cache before signing or deployment. Pruning is opt-in locally. Cache errors do not block publication;
    unchanged scheduled runs skip cache work. Never cache metadata, signing material, or the repository root.
-4. `make sign` uses `scripts/repository.py` to scan only selected packages, compress the index, and generate `Release` and `Release.gz` together.
+   The cache contains selected originals only; pruning removes derived packages before caching, and full variants are generated afterward.
+4. `make sign` uses `scripts/repository.py` to build full variants, scan selected originals and their full variants, compress the index, and generate
+   `Release` and `Release.gz` together. `scripts/full_packages.py` changes only the control archive and copies the compressed data archive unchanged.
+   Full versions append `+fullN`, with `N` defined by `FULL_REVISION`. Bump that revision for recipe changes; never publish new bytes under an existing
+   version. Existing indexed full variants must match their recorded size and SHA-256. Identical deterministic builds retain the output and its timestamp.
    `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. Both `Release.gpg` and clearsigned `InRelease` sign the
    same metadata; missing, invalid, or inconsistent signatures are regenerated. The existing `make debian/Release.gpg` target also signs both formats.
    Identical indexes retain the existing release date, metadata bytes, and valid signatures, including on documentation-only pushes.
 5. `make stage` copies the explicit publication allowlist in `scripts/repository.py` into a fresh `site/` directory. It verifies both signatures and full
-   fingerprints, requires recovered `InRelease` text to exactly match `Release`, and checks index checksums, compressed metadata, the exact
-   manifest/index package set, and every package's size and SHA-256 before exposing the directory.
+   fingerprints, requires recovered `InRelease` text to exactly match `Release`, and checks index checksums, compressed metadata, the exact set of
+   manifest originals and generated full filenames, and every package's size and SHA-256 before exposing the directory.
    It refuses to replace an existing output directory; use `.venv/bin/python -m scripts.repository stage --output PATH` for another fresh destination.
    `PUBLIC_FILES` maps checkout source paths to public destinations: `assets/` files publish at the site root, keeping installation URLs unchanged.
    Snapshot identity hashes the copied public bytes using that mapping. Maintenance modules and manifests are build inputs, never public files.
