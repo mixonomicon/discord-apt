@@ -121,6 +121,12 @@ The build job queries each channel's latest-release endpoint once and retains up
 exactly the URLs saved in those manifests. New package filenames include the channel where applicable; existing manifest filenames are preserved.
 Only selected packages enter the new index, so stale files in a local pool do not enter a release.
 
+When publication is needed, the workflow restores downloaded `.deb` files from GitHub Actions Cache. The cache key hashes the selected manifests;
+a fallback to the previous selection lets unchanged packages be reused when a release arrives. Every restored package is validated, even on an
+exact cache hit. Missing or invalid files are downloaded again. After all selected packages pass validation, CI uses `--download-only --prune` to
+remove unselected `.deb` files and saves a new cache before signing and deployment. Local downloads retain unselected files unless `--prune` is
+explicitly requested. Only package files are cached; metadata and signing material are excluded. Cache failures do not prevent publication.
+
 Discovery and downloads use connection and read timeouts, and HTTP errors stop the build. Each download stays in a temporary directory until
 `dpkg-deb` verifies its package name, version, architecture, and payload archive. Validation reads the archive without extracting files or running
 package scripts. Cached files undergo the same checks; invalid files are fetched again. Only validated downloads replace their destination, so a
@@ -149,7 +155,11 @@ A failed deployment leaves the old marker in place. A missing, different, invali
 publication, even without a new Discord release. Once the matching marker is served, unchanged scheduled checks skip again. This check creates no
 Git commits. Pushes and manual runs always attempt publication; unchanged package metadata and signatures are reused.
 
-Retries rebuild from the saved package URLs, so retained packages must remain available upstream. An unavailable or stale marker can cause an extra
+Release selection and the live-marker check run before indexing-tool installation and tests. An unchanged scheduled run with a matching marker
+skips those steps and all package-cache work. Pushes, manual runs, and scheduled publication attempts run the full tests before downloading or signing.
+
+Retries reuse validated cached packages where available and fetch missing files from the saved URLs. The cache can be evicted or unavailable, so
+retained packages must remain downloadable upstream for a build without a usable cache. An unavailable or stale marker can cause an extra
 publication attempt; uncertainty never counts as success. You can manually run the workflow to retry before the next scheduled check.
 
 ## Local checks

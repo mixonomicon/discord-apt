@@ -33,12 +33,6 @@ jobs:
         uses: asdf-vm/actions/install@v4
       - name: Install dependencies
         run: uv sync --frozen
-      - name: Install indexing tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dpkg-dev
-      - name: Run tests
-        run: make test
       - name: Select releases once
         id: selection
         env:
@@ -63,9 +57,34 @@ jobs:
               ;;
             *) exit "$status" ;;
           esac
+      - name: Install indexing tools
+        if: steps.selection.outputs.publish == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev
+      - name: Run tests
+        if: steps.selection.outputs.publish == 'true'
+        run: make test
+      - name: Restore downloaded packages
+        id: packages
+        if: steps.selection.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: debian/pool/*.deb
+          key: discord-packages-v1-${{ hashFiles('stable_packages.json', 'ptb_packages.json', 'canary_packages.json') }}
+          restore-keys: discord-packages-v1-
       - name: Download the selected packages
         if: steps.selection.outputs.publish == 'true'
-        run: .venv/bin/python get_new_package.py --download-only
+        # Always validate restored files, including on an exact cache hit.
+        run: .venv/bin/python get_new_package.py --download-only --prune
+      - name: Save validated packages
+        if: steps.selection.outputs.publish == 'true' && steps.packages.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: debian/pool/*.deb
+          key: discord-packages-v1-${{ hashFiles('stable_packages.json', 'ptb_packages.json', 'canary_packages.json') }}
       - name: Import signing key
         if: steps.selection.outputs.publish == 'true'
         env:

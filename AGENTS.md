@@ -99,12 +99,17 @@ These instructions apply throughout this repository. Read this file before worki
 2. `get_new_package.py --discover-only` queries each official channel endpoint once and saves up to `MAX_PACKAGES` versions per channel. Exit code
    `2` means no new releases; other failures propagate. An unchanged scheduled run skips only if `check_publication.py` confirms the matching live
    `publication.json` marker. Missing, invalid, different, or unreachable markers require another attempt; pushes and manual runs always attempt publication.
+   Selection and the marker check precede indexing-tool installation and tests. Only publication attempts install those tools and run the full tests.
 3. `get_new_package.py --download-only` downloads exactly the saved manifest selection into `debian/pool/`, without discovering releases. Running
    with no arguments discovers releases and downloads on a change; a no-op returns `2`. Imports do not perform network requests or writes.
    Discovery and downloads use connection/read timeouts; HTTP errors stop the run. Downloads go into temporary directories in the pool and replace
    their destination only after validation. `dpkg-deb` checks the channel's package name, selected version, `amd64` architecture, and payload archive
    without extracting files or running package scripts. Cached files undergo the same checks; invalid files are fetched again. When the existing
    `Packages` index describes a filename, both cached and fetched bytes must also match its size and SHA-256. Failed replacements preserve the old file.
+   CI restores only `debian/pool/*.deb` from GitHub Actions Cache, keyed by the selected manifests with a prefix fallback to a previous selection.
+   Always validate restored packages, including exact cache hits. CI uses `--download-only --prune` to remove unselected `.deb` files only after all
+   selected packages are valid, then saves a new cache before signing or deployment. Pruning is opt-in locally. Cache errors do not block publication;
+   unchanged scheduled runs skip cache work. Never cache metadata, signing material, or the repository root.
 4. `make sign` uses `repository.py build` to scan only selected packages, compress the index, and generate `Release` and `Release.gz` together.
    `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. Both `Release.gpg` and clearsigned `InRelease` sign the
    same metadata; missing, invalid, or inconsistent signatures are regenerated. The existing `make debian/Release.gpg` target also signs both formats.
@@ -127,8 +132,8 @@ for actual permissions and secret use; do not assume remote settings or secret a
 
 - Packages absent from the existing index have no previously recorded checksum. Their first download relies on HTTPS and archive/identity checks;
   these checks cannot establish publisher authenticity or detect every change to a well-formed archive. Existing indexed bytes are pinned by SHA-256.
-- Retained packages must remain downloadable upstream for a fresh build or scheduled publication retry. Unreachable or stale publication markers can
-  cause extra publication attempts; they never cause a pending snapshot to be skipped.
+- Package caches can be evicted or unavailable. Retained packages must remain downloadable upstream for a build or retry without a usable cache.
+  Unreachable or stale publication markers can cause extra publication attempts; they never cause a pending snapshot to be skipped.
 - The current Renovate configuration disables minor/patch updates and broadly enables automerge. These choices remain open to review.
 
 Update this section as these limitations are resolved; do not accumulate a record of past fixes.

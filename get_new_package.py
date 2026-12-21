@@ -56,7 +56,7 @@ def validate_package(path: Path, package: str, version: str, record: dict[str, s
     command_output(["dpkg-deb", "--contents", str(path)], timeout=120)
 
 
-def download_selected(root: Path) -> None:
+def download_selected(root: Path, *, prune: bool = False) -> None:
     """Download the saved selection without contacting any latest-release endpoint."""
     pool = root / "debian/pool"
     pool.mkdir(parents=True, exist_ok=True)
@@ -87,6 +87,11 @@ def download_selected(root: Path) -> None:
             validate_package(temporary, package, version, record)
             temporary.chmod(0o644)
             temporary.replace(destination)
+    # Only prune after every selected package is valid. Local downloads keep old files unless explicitly requested.
+    if prune:
+        for path in pool.glob("*.deb"):
+            if path.name not in selected:
+                path.unlink()
 
 
 def main(argv=None, root: Path = ROOT) -> int:
@@ -94,9 +99,12 @@ def main(argv=None, root: Path = ROOT) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--discover-only", action="store_true", help="save the latest release selection without downloading")
     mode.add_argument("--download-only", action="store_true", help="download the saved selection without discovering releases")
+    parser.add_argument("--prune", action="store_true", help="remove unselected .deb files after a successful --download-only run")
     args = parser.parse_args(argv)
+    if args.prune and not args.download_only:
+        parser.error("--prune requires --download-only")
     if args.download_only:
-        download_selected(root)
+        download_selected(root, prune=args.prune)
         return 0
     if not discover(root):
         print("All already selected")

@@ -194,6 +194,50 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(self.first.read_bytes(), target.read_bytes())
         self.assert_pool(self.names)
 
+    def test_changed_selection_reuses_retained_packages_and_fetches_only_the_new_release(self):
+        for name, contents in zip(self.names, self.payloads.values()):
+            (self.pool / name).write_bytes(contents)
+        self.save_index(self.payloads[self.url])
+        name = "discord-1.0.4.deb"
+        url = f"https://downloads.example.invalid/stable/{name}"
+        (self.root / "stable_packages.json").write_text(json.dumps({name: url}))
+        self.payloads[url] = self.make_deb(version="1.0.4")
+        with patch("get_new_package.requests.get", side_effect=self.fetch) as http:
+            get_new_package.download_selected(self.root, prune=True)
+        http.assert_called_once_with(url, stream=True, timeout=get_new_package.REQUEST_TIMEOUT)
+        self.assert_pool([*self.names[1:], name])
+        self.assertEqual((self.pool / name).read_bytes(), self.payloads[url])
+
+    def test_pruning_is_explicit_and_preserves_documentation_and_symlink_targets(self):
+        obsolete = self.pool / "discord-0.0.1.deb"
+        obsolete.write_bytes(b"no longer selected")
+        readme = self.pool / "README.md"
+        readme.write_text("Keep this pool documentation")
+        target = self.root / "outside.deb"
+        target.write_bytes(b"Keep this unrelated file")
+        link = self.pool / "discord-0.0.2.deb"
+        link.symlink_to(target)
+        with patch("get_new_package.requests.get", side_effect=self.fetch):
+            get_new_package.download_selected(self.root)
+        self.assertTrue(obsolete.exists())
+        self.assertTrue(link.is_symlink())
+        with patch("get_new_package.requests.get", side_effect=AssertionError("Exact cache hits still validate without HTTP")):
+            self.assertEqual(get_new_package.main(["--download-only", "--prune"], self.root), 0)
+        self.assert_pool([*self.names, readme.name])
+        self.assertEqual(readme.read_text(), "Keep this pool documentation")
+        self.assertEqual(target.read_bytes(), b"Keep this unrelated file")
+
+    def test_failed_refresh_does_not_prune_the_previous_selection(self):
+        for name, contents in zip(self.names[:-1], self.payloads.values()):
+            (self.pool / name).write_bytes(contents)
+        obsolete = self.pool / "discord-0.0.1.deb"
+        obsolete.write_bytes(b"previous cache")
+        before = {path.name: path.read_bytes() for path in self.pool.iterdir()}
+        with patch("get_new_package.requests.get", side_effect=requests.ConnectTimeout("upstream unavailable")):
+            with self.assertRaises(requests.ConnectTimeout):
+                get_new_package.download_selected(self.root, prune=True)
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.pool.iterdir()})
+
 
 if __name__ == "__main__":
     unittest.main()
