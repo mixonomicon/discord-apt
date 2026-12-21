@@ -112,6 +112,144 @@ Description: Chat for Communities and Friends
  Discord is the easiest way to communicate over voice, video, and text. Chat,
  hang out, and stay close with your friends and communities.
 
+Package: discord-canary-full
+Version: 1.0.2592+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9944
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-canary
+Replaces: discord-canary
+Provides: discord-canary (= 1.0.2592)
+Filename: pool/discord-canary-full-1.0.2592+full1.deb
+Size: 4679080
+MD5sum: 7ddca20a167530a31362d7f820205390
+SHA1: a98324801781a89bd6adae1a73a5b1b3c0e5e7f9
+SHA256: 292ab17dffe9511795fa0bc0899189a9bf811a982b6ca36af79543f83f5a475e
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-canary-full
+Version: 1.0.2594+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9944
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-canary
+Replaces: discord-canary
+Provides: discord-canary (= 1.0.2594)
+Filename: pool/discord-canary-full-1.0.2594+full1.deb
+Size: 4679078
+MD5sum: 0c14c3c14891fae65deae6c65cf71606
+SHA1: 3a81e8e024cec2c93145565615cb7c82cb0627db
+SHA256: 531bc3f5d12754aeb6a8709daae9d720f9a993359b0ca363740462cfec85027a
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-canary-full
+Version: 1.0.2596+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9944
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-canary
+Replaces: discord-canary
+Provides: discord-canary (= 1.0.2596)
+Filename: pool/discord-canary-full-1.0.2596+full1.deb
+Size: 4679126
+MD5sum: 5d87544fe9e5d523e1d31163729276d5
+SHA1: abb4ad9c93998089fdde29fc4b230f1fe9a9dddc
+SHA256: a998905774966cff5a080a1b417ddd42bb0666d103feb6748e2c64c360691efb
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-full
+Version: 1.0.174+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9912
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord
+Replaces: discord
+Provides: discord (= 1.0.174)
+Filename: pool/discord-full-1.0.174+full1.deb
+Size: 4645010
+MD5sum: e34ac72900d98709dfabce95abc856ec
+SHA1: ef5087aae615e656b078564b951ddd5cc51213a8
+SHA256: 8a3e104b3b0f474ccd611306d743df6d079cb7a678090efd3fb81ef937557dc7
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-full
+Version: 1.0.175+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9912
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord
+Replaces: discord
+Provides: discord (= 1.0.175)
+Filename: pool/discord-full-1.0.175+full1.deb
+Size: 4645150
+MD5sum: 572502197377a8b80998041f8e3b1074
+SHA1: 714dc1c5a89938a9bb481bdcadbad5249653b2f5
+SHA256: 662334e387a636365c4f6cf9938a57c67463f4f4814e160887cd4649b1f691a2
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-full
+Version: 1.0.176+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9912
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord
+Replaces: discord
+Provides: discord (= 1.0.176)
+Filename: pool/discord-full-1.0.176+full1.deb
+Size: 4646276
+MD5sum: 398e352f288691f272e39b96a757345f
+SHA1: a21e9ce7c242ee71e1603f813b22f5c9373d3486
+SHA256: 19e002354051d0a1418ef3dadfd66b77e8c070aa1c946d996037c8b039250773
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
 Package: discord-ptb
 Version: 1.0.234
 Architecture: amd64
@@ -168,4 +306,73 @@ Homepage: https://discord.com
 Description: Chat for Communities and Friends
  Discord is the easiest way to communicate over voice, video, and text. Chat,
  hang out, and stay close with your friends and communities.
+
+Package: discord-ptb-full
+Version: 1.0.234+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9912
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-ptb
+Replaces: discord-ptb
+Provides: discord-ptb (= 1.0.234)
+Filename: pool/discord-ptb-full-1.0.234+full1.deb
+Size: 4645156
+MD5sum: 3f37057596ceb976484f527f936ec2f3
+SHA1: bab057b67cb6b83d2f2b2cdb0b97ddcbbf71b58c
+SHA256: a345899b81fed7ef4a8231736af55e3a461e9b01b5a8bc9f6488b2380c7a8749
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-ptb-full
+Version: 1.0.235+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9912
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-ptb
+Replaces: discord-ptb
+Provides: discord-ptb (= 1.0.235)
+Filename: pool/discord-ptb-full-1.0.235+full1.deb
+Size: 4646294
+MD5sum: 94137083d272cb1178458a6bd13afbde
+SHA1: eb648553bc48029aee7007a4104af8d2bee97550
+SHA256: 91d4bf533bfe777d09d91bf39924244c0f2486608aa58e453455d7d4899ce406
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-ptb-full
+Version: 1.0.236+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9912
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-ptb
+Replaces: discord-ptb
+Provides: discord-ptb (= 1.0.236)
+Filename: pool/discord-ptb-full-1.0.236+full1.deb
+Size: 4646288
+MD5sum: be2265d7dee83ac0295626bb530721e0
+SHA1: 8b61d496a9b83d0c54675da688742ad985d89de4
+SHA256: f52e465d020db03af7ea942626b5ce000a43041b8ea50eda496e3295ccf1190e
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
 
