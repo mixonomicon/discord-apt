@@ -4,7 +4,7 @@ from pathlib import Path
 
 import requests
 
-from repository import PUBLICATION_MARKER, ROOT, snapshot_id
+from scripts.repository import PUBLICATION_MARKER, ROOT, snapshot_id
 
 
 PUBLICATION_URL = f"https://mixonomicon.github.io/discord-apt/{PUBLICATION_MARKER}"

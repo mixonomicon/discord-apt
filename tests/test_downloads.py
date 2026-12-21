@@ -11,8 +11,8 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
-import get_new_package
-from repository import CHANNELS
+from scripts import get_new_package
+from scripts.repository import CHANNELS
 
 
 @unittest.skipUnless(shutil.which("dpkg-deb"), "Download validation tests require dpkg-deb")
@@ -21,6 +21,7 @@ class DownloadTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="discord-download-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        (self.root / "manifests").mkdir()
         self.pool = self.root / "debian/pool"
         self.pool.mkdir(parents=True)
         self.payloads = {}
@@ -29,7 +30,7 @@ class DownloadTests(unittest.TestCase):
             # PTB intentionally keeps an inherited filename without a channel prefix.
             name = f"{package if channel != 'ptb' else 'discord'}-1.0.{len(self.names) + 1}.deb"
             url = f"https://downloads.example.invalid/{channel}/{name}"
-            (self.root / f"{channel}_packages.json").write_text(json.dumps({name: url}))
+            (self.root / "manifests" / f"{channel}_packages.json").write_text(json.dumps({name: url}))
             self.payloads[url] = self.make_deb(package, f"1.0.{len(self.names) + 1}")
             self.names.append(name)
         self.first = self.pool / self.names[0]
@@ -83,7 +84,7 @@ class DownloadTests(unittest.TestCase):
             response.iter_content.side_effect = lambda **kwargs: chunks()
             return response
 
-        with patch("get_new_package.requests.get", side_effect=fetch) as http:
+        with patch("scripts.get_new_package.requests.get", side_effect=fetch) as http:
             get_new_package.download_selected(self.root)
         self.assertEqual(http.call_count, len(CHANNELS))
         self.assert_pool(self.names)
@@ -94,13 +95,13 @@ class DownloadTests(unittest.TestCase):
         for prefix in ("pool/", "./pool/"):
             with self.subTest(prefix=prefix):
                 self.save_index(self.payloads[self.url], prefix)
-                with patch("get_new_package.requests.get", side_effect=AssertionError("Valid caches must not be fetched")):
+                with patch("scripts.get_new_package.requests.get", side_effect=AssertionError("Valid caches must not be fetched")):
                     get_new_package.download_selected(self.root)
 
     def test_http_error_never_writes_a_package_and_closes_response(self):
         response = self.response(b"upstream error page")
         response.raise_for_status.side_effect = requests.HTTPError("404 Not Found")
-        with patch("get_new_package.requests.get", return_value=response):
+        with patch("scripts.get_new_package.requests.get", return_value=response):
             with self.assertRaises(requests.HTTPError):
                 get_new_package.download_selected(self.root)
         response.iter_content.assert_not_called()
@@ -108,7 +109,7 @@ class DownloadTests(unittest.TestCase):
         self.assert_pool()
 
     def test_connection_timeout_leaves_no_download(self):
-        with patch("get_new_package.requests.get", side_effect=requests.ConnectTimeout("connection timed out")) as http:
+        with patch("scripts.get_new_package.requests.get", side_effect=requests.ConnectTimeout("connection timed out")) as http:
             with self.assertRaises(requests.ConnectTimeout):
                 get_new_package.download_selected(self.root)
         self.assertEqual(http.call_args.kwargs["timeout"], get_new_package.REQUEST_TIMEOUT)
@@ -125,7 +126,7 @@ class DownloadTests(unittest.TestCase):
                     raise error
 
                 response.iter_content.side_effect = lambda **kwargs: interrupted()
-                with patch("get_new_package.requests.get", return_value=response):
+                with patch("scripts.get_new_package.requests.get", return_value=response):
                     with self.assertRaises(type(error)):
                         get_new_package.download_selected(self.root)
                 response.__exit__.assert_called_once()
@@ -148,7 +149,7 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), b"discord")
         for label, contents in payloads.items():
             with self.subTest(label=label):
-                with patch("get_new_package.requests.get", return_value=self.response(contents)):
+                with patch("scripts.get_new_package.requests.get", return_value=self.response(contents)):
                     with self.assertRaises(ValueError):
                         get_new_package.download_selected(self.root)
                 self.assert_pool()
@@ -157,7 +158,7 @@ class DownloadTests(unittest.TestCase):
         for contents in (b"partial download", self.make_deb(package="discord-canary")):
             with self.subTest(contents=contents[:16]):
                 self.first.write_bytes(contents)
-                with patch("get_new_package.requests.get", side_effect=self.fetch) as http:
+                with patch("scripts.get_new_package.requests.get", side_effect=self.fetch) as http:
                     get_new_package.download_selected(self.root)
                 self.assertIn(self.url, [call.args[0] for call in http.call_args_list])
                 self.assertEqual(self.first.read_bytes(), self.payloads[self.url])
@@ -167,7 +168,7 @@ class DownloadTests(unittest.TestCase):
         expected = self.payloads[self.url]
         self.save_index(expected)
         self.first.write_bytes(self.make_deb(payload="Modified test payload"))
-        with patch("get_new_package.requests.get", side_effect=self.fetch) as http:
+        with patch("scripts.get_new_package.requests.get", side_effect=self.fetch) as http:
             get_new_package.download_selected(self.root)
         self.assertEqual(http.call_count, len(CHANNELS))
         self.assertEqual(self.first.read_bytes(), expected)
@@ -178,7 +179,7 @@ class DownloadTests(unittest.TestCase):
         self.save_index(expected)
         self.first.write_bytes(b"invalid cache to preserve on failure")
         changed = self.make_deb(payload="Modified test payload")
-        with patch("get_new_package.requests.get", return_value=self.response(changed)):
+        with patch("scripts.get_new_package.requests.get", return_value=self.response(changed)):
             with self.assertRaisesRegex(ValueError, "Size mismatch|SHA256 mismatch"):
                 get_new_package.download_selected(self.root)
         self.assertEqual(self.first.read_bytes(), b"invalid cache to preserve on failure")
@@ -188,7 +189,7 @@ class DownloadTests(unittest.TestCase):
         target = self.root / "external.deb"
         target.write_bytes(self.payloads[self.url])
         self.first.symlink_to(target)
-        with patch("get_new_package.requests.get", side_effect=self.fetch):
+        with patch("scripts.get_new_package.requests.get", side_effect=self.fetch):
             get_new_package.download_selected(self.root)
         self.assertFalse(self.first.is_symlink())
         self.assertEqual(self.first.read_bytes(), target.read_bytes())
@@ -200,9 +201,9 @@ class DownloadTests(unittest.TestCase):
         self.save_index(self.payloads[self.url])
         name = "discord-1.0.4.deb"
         url = f"https://downloads.example.invalid/stable/{name}"
-        (self.root / "stable_packages.json").write_text(json.dumps({name: url}))
+        (self.root / "manifests/stable_packages.json").write_text(json.dumps({name: url}))
         self.payloads[url] = self.make_deb(version="1.0.4")
-        with patch("get_new_package.requests.get", side_effect=self.fetch) as http:
+        with patch("scripts.get_new_package.requests.get", side_effect=self.fetch) as http:
             get_new_package.download_selected(self.root, prune=True)
         http.assert_called_once_with(url, stream=True, timeout=get_new_package.REQUEST_TIMEOUT)
         self.assert_pool([*self.names[1:], name])
@@ -217,11 +218,11 @@ class DownloadTests(unittest.TestCase):
         target.write_bytes(b"Keep this unrelated file")
         link = self.pool / "discord-0.0.2.deb"
         link.symlink_to(target)
-        with patch("get_new_package.requests.get", side_effect=self.fetch):
+        with patch("scripts.get_new_package.requests.get", side_effect=self.fetch):
             get_new_package.download_selected(self.root)
         self.assertTrue(obsolete.exists())
         self.assertTrue(link.is_symlink())
-        with patch("get_new_package.requests.get", side_effect=AssertionError("Exact cache hits still validate without HTTP")):
+        with patch("scripts.get_new_package.requests.get", side_effect=AssertionError("Exact cache hits still validate without HTTP")):
             self.assertEqual(get_new_package.main(["--download-only", "--prune"], self.root), 0)
         self.assert_pool([*self.names, readme.name])
         self.assertEqual(readme.read_text(), "Keep this pool documentation")
@@ -233,7 +234,7 @@ class DownloadTests(unittest.TestCase):
         obsolete = self.pool / "discord-0.0.1.deb"
         obsolete.write_bytes(b"previous cache")
         before = {path.name: path.read_bytes() for path in self.pool.iterdir()}
-        with patch("get_new_package.requests.get", side_effect=requests.ConnectTimeout("upstream unavailable")):
+        with patch("scripts.get_new_package.requests.get", side_effect=requests.ConnectTimeout("upstream unavailable")):
             with self.assertRaises(requests.ConnectTimeout):
                 get_new_package.download_selected(self.root, prune=True)
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.pool.iterdir()})

@@ -8,8 +8,8 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from check_publication import PUBLICATION_URL, is_published
-from repository import PUBLICATION_MARKER, SNAPSHOT_INPUTS, snapshot_id
+from scripts.check_publication import PUBLICATION_URL, is_published
+from scripts.repository import METADATA, PUBLICATION_MARKER, PUBLIC_FILES, SNAPSHOT_INPUTS, snapshot_id
 
 
 class PublicationTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class PublicationTests(unittest.TestCase):
         return response
 
     def test_skip_requires_the_matching_published_snapshot(self):
-        with patch("check_publication.requests.get", return_value=self.response(self.marker)) as fetch:
+        with patch("scripts.check_publication.requests.get", return_value=self.response(self.marker)) as fetch:
             self.assertTrue(is_published(self.root))
             fetch.assert_called_once_with(PUBLICATION_URL, timeout=(5, 15), headers={"Cache-Control": "no-cache"})
 
@@ -39,7 +39,7 @@ class PublicationTests(unittest.TestCase):
         previous = self.response({"schema": 1, "snapshot": "0" * 64})
         recovered = self.response(self.marker)
         before = {name: (self.root / name).read_bytes() for name in SNAPSHOT_INPUTS}
-        with patch("check_publication.requests.get", side_effect=[unavailable, previous, recovered]):
+        with patch("scripts.check_publication.requests.get", side_effect=[unavailable, previous, recovered]):
             self.assertFalse(is_published(self.root))
             self.assertFalse(is_published(self.root))
             self.assertTrue(is_published(self.root))
@@ -58,23 +58,23 @@ class PublicationTests(unittest.TestCase):
         for response in cases:
             with self.subTest(response=response):
                 kwargs = {"side_effect": response} if isinstance(response, Exception) else {"return_value": response}
-                with patch("check_publication.requests.get", **kwargs):
+                with patch("scripts.check_publication.requests.get", **kwargs):
                     self.assertFalse(is_published(self.root))
 
     def test_missing_inrelease_requires_publication_before_checking_the_live_marker(self):
         (self.root / "debian/InRelease").unlink()
-        with patch("check_publication.requests.get") as fetch:
+        with patch("scripts.check_publication.requests.get") as fetch:
             self.assertFalse(is_published(self.root))
             fetch.assert_not_called()
 
     def test_changes_to_packages_documentation_or_build_inputs_need_publication(self):
-        for name in ("stable_packages.json", "debian/Release", "debian/InRelease", "README.md", "discord-apt.gpg",
-                     "repository.py", ".github/workflows/update.yml"):
+        for name in ("manifests/stable_packages.json", "debian/Release", "debian/InRelease", "README.md", "assets/discord-apt.gpg",
+                     "scripts/repository.py", ".github/workflows/update.yml"):
             with self.subTest(name=name):
                 path = self.root / name
                 before = path.read_bytes()
                 path.write_bytes(before + b"changed")
-                with patch("check_publication.requests.get", return_value=self.response(self.marker)):
+                with patch("scripts.check_publication.requests.get", return_value=self.response(self.marker)):
                     self.assertFalse(is_published(self.root))
                 path.write_bytes(before)
         self.assertEqual(snapshot_id(self.root), self.marker["snapshot"])
@@ -85,6 +85,21 @@ class PublicationTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"unselected": "local test data"}))
         self.assertEqual(snapshot_id(self.root), self.marker["snapshot"])
+
+    def test_snapshot_identity_uses_mapped_publication_bytes(self):
+        output = self.root / "site"
+        public = {**PUBLIC_FILES, **{f"debian/{name}": f"debian/{name}" for name in METADATA}}
+        for source_name, public_name in public.items():
+            destination = output / public_name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((self.root / source_name).read_bytes())
+        self.assertEqual(snapshot_id(self.root, output), self.marker["snapshot"])
+        # Once copied, the marker must describe the public bytes rather than a subsequent checkout edit.
+        (self.root / "assets/discord-apt.gpg").write_bytes(b"changed checkout key")
+        self.assertNotEqual(snapshot_id(self.root), self.marker["snapshot"])
+        self.assertEqual(snapshot_id(self.root, output), self.marker["snapshot"])
+        (output / "discord-apt.gpg").write_bytes(b"changed published key")
+        self.assertNotEqual(snapshot_id(self.root, output), self.marker["snapshot"])
 
 
 if __name__ == "__main__":

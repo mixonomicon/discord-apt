@@ -10,8 +10,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
-import get_new_package
-from repository import CHANNELS, ROOT, selected_packages
+from scripts import get_new_package
+from scripts.repository import CHANNELS, ROOT, selected_packages
 
 
 class ReleaseTests(unittest.TestCase):
@@ -19,9 +19,10 @@ class ReleaseTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="discord-selection-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        (self.root / "manifests").mkdir()
         for channel, package in CHANNELS.items():
             manifest = {f"{package}-1.0.{number}.deb": self.url(channel, f"1.0.{number}") for number in range(1, 4)}
-            (self.root / f"{channel}_packages.json").write_text(json.dumps(manifest))
+            (self.root / "manifests" / f"{channel}_packages.json").write_text(json.dumps(manifest))
 
     @staticmethod
     def url(channel, version):
@@ -36,7 +37,7 @@ class ReleaseTests(unittest.TestCase):
         return response
 
     def test_upstream_change_after_selection_cannot_change_downloads(self):
-        with patch("get_new_package.requests.get", side_effect=self.latest) as discover:
+        with patch("scripts.get_new_package.requests.get", side_effect=self.latest) as discover:
             self.assertEqual(get_new_package.main(["--discover-only"], self.root), 0)
             self.assertEqual(discover.call_count, len(CHANNELS))
             self.assertEqual({parse_qs(urlsplit(call.args[0]).query)["channel"][0] for call in discover.call_args_list}, set(CHANNELS))
@@ -56,51 +57,51 @@ class ReleaseTests(unittest.TestCase):
             response.__enter__.return_value = response
             return response
 
-        before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
-        with patch("get_new_package.requests.get", side_effect=download) as fetch, patch("get_new_package.validate_package"):
+        before = {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")}
+        with patch("scripts.get_new_package.requests.get", side_effect=download) as fetch, patch("scripts.get_new_package.validate_package"):
             self.assertEqual(get_new_package.main(["--download-only"], self.root), 0)
             self.assertEqual(fetch.call_count, len(selected))
-        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")})
         for filename, url in selected.items():
             self.assertEqual((self.root / "debian/pool" / filename).read_bytes(), url.encode())
 
     def test_no_change_returns_two_without_writing_or_downloading(self):
-        before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
+        before = {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")}
 
         def unchanged(url, **kwargs):
             response = self.latest(url, **kwargs)
             response.headers["Location"] = response.headers["Location"].replace("1.0.4", "1.0.3")
             return response
 
-        with patch("get_new_package.requests.get", side_effect=unchanged) as fetch:
+        with patch("scripts.get_new_package.requests.get", side_effect=unchanged) as fetch:
             self.assertEqual(get_new_package.main([], self.root), 2)
             self.assertEqual(fetch.call_count, len(CHANNELS))
-        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")})
         self.assertFalse((self.root / "debian").exists())
 
     def test_failed_discovery_does_not_save_a_partial_selection(self):
-        before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
+        before = {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")}
         response = self.latest(get_new_package.DOWNLOAD_URL.format(channel="stable"), allow_redirects=False, timeout=get_new_package.REQUEST_TIMEOUT)
-        with patch("get_new_package.requests.get", side_effect=[response, requests.HTTPError("upstream failure")]):
+        with patch("scripts.get_new_package.requests.get", side_effect=[response, requests.HTTPError("upstream failure")]):
             with self.assertRaises(requests.HTTPError):
                 get_new_package.main(["--discover-only"], self.root)
-        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")})
 
     def test_discovery_timeout_does_not_save_a_partial_selection(self):
-        before = {path.name: path.read_bytes() for path in self.root.glob("*.json")}
-        with patch("get_new_package.requests.get", side_effect=requests.ConnectTimeout("upstream unavailable")) as fetch:
+        before = {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")}
+        with patch("scripts.get_new_package.requests.get", side_effect=requests.ConnectTimeout("upstream unavailable")) as fetch:
             with self.assertRaises(requests.ConnectTimeout):
                 get_new_package.discover(self.root)
         self.assertEqual(fetch.call_args.kwargs["timeout"], get_new_package.REQUEST_TIMEOUT)
-        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("*.json")})
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.root.glob("manifests/*.json")})
 
     def test_import_has_no_network_or_update_side_effects(self):
         with patch("requests.get", side_effect=AssertionError("Import must not query Discord")) as fetch:
-            runpy.run_path(str(ROOT / "get_new_package.py"))
+            runpy.run_path(str(ROOT / "scripts/get_new_package.py"))
             fetch.assert_not_called()
 
     def test_existing_channel_filenames_are_preserved(self):
-        path = self.root / "ptb_packages.json"
+        path = self.root / "manifests/ptb_packages.json"
         manifest = json.loads(path.read_text())
         manifest["discord-1.0.23.deb"] = manifest.pop("discord-ptb-1.0.3.deb").replace("1.0.3", "1.0.23")
         path.write_text(json.dumps(manifest))
@@ -111,7 +112,7 @@ class ReleaseTests(unittest.TestCase):
             response.headers["Location"] = response.headers["Location"].replace("1.0.4", version)
             return response
 
-        with patch("get_new_package.requests.get", side_effect=unchanged):
+        with patch("scripts.get_new_package.requests.get", side_effect=unchanged):
             self.assertFalse(get_new_package.discover(self.root))
         self.assertEqual(json.loads(path.read_text()), manifest)
 

@@ -86,7 +86,7 @@ class InstallTests(unittest.TestCase):
             "TMPDIR": str(self.work),
             "TEST_ROOT": str(self.system),
             "TEST_LOG": str(self.log),
-            "TEST_PUBLIC_KEY": str(ROOT / "discord-apt.gpg.asc"),
+            "TEST_PUBLIC_KEY": str(ROOT / "assets/discord-apt.gpg.asc"),
             "TEST_REAL_INSTALL": shutil.which("install"),
         }
 
@@ -110,8 +110,8 @@ class InstallTests(unittest.TestCase):
         for _ in range(2):
             result = self.run_installer()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(self.key.read_bytes(), (ROOT / "discord-apt.gpg.asc").read_bytes())
-            self.assertEqual(self.sources.read_text(), (ROOT / "discord.sources").read_text())
+            self.assertEqual(self.key.read_bytes(), (ROOT / "assets/discord-apt.gpg.asc").read_bytes())
+            self.assertEqual(self.sources.read_text(), (ROOT / "assets/discord.sources").read_text())
             self.assertEqual(self.key.stat().st_mode & 0o777, 0o644)
             self.assertEqual(self.sources.stat().st_mode & 0o777, 0o644)
             self.assertEqual(other.read_text(), "unrelated repository")
@@ -154,7 +154,7 @@ class InstallTests(unittest.TestCase):
                 purge = commands.index(["dpkg", "--purge", "discord-repo"])
                 first_install = next(i for i, command in enumerate(commands) if command[0] == "install")
                 self.assertLess(purge, first_install)
-                self.assertEqual(self.sources.read_text(), (ROOT / "discord.sources").read_text())
+                self.assertEqual(self.sources.read_text(), (ROOT / "assets/discord.sources").read_text())
                 self.assertFalse(old_list.exists())
 
     def test_purge_failure_stops_before_replacing_existing_setup(self):

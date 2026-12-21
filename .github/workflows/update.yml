@@ -39,14 +39,14 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set +e
-          .venv/bin/python get_new_package.py --discover-only
+          .venv/bin/python -m scripts.get_new_package --discover-only
           status=$?
           set -e
           case "$status" in
             0) echo 'publish=true' >> "$GITHUB_OUTPUT" ;;
             2)
               if [ "$EVENT_NAME" = schedule ]; then
-                if .venv/bin/python check_publication.py; then
+                if .venv/bin/python -m scripts.check_publication; then
                   echo 'publish=false' >> "$GITHUB_OUTPUT"
                 else
                   echo 'publish=true' >> "$GITHUB_OUTPUT"
@@ -72,19 +72,19 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: debian/pool/*.deb
-          key: discord-packages-v1-${{ hashFiles('stable_packages.json', 'ptb_packages.json', 'canary_packages.json') }}
+          key: discord-packages-v1-${{ hashFiles('manifests/*_packages.json') }}
           restore-keys: discord-packages-v1-
       - name: Download the selected packages
         if: steps.selection.outputs.publish == 'true'
         # Always validate restored files, including on an exact cache hit.
-        run: .venv/bin/python get_new_package.py --download-only --prune
+        run: .venv/bin/python -m scripts.get_new_package --download-only --prune
       - name: Save validated packages
         if: steps.selection.outputs.publish == 'true' && steps.packages.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: debian/pool/*.deb
-          key: discord-packages-v1-${{ hashFiles('stable_packages.json', 'ptb_packages.json', 'canary_packages.json') }}
+          key: discord-packages-v1-${{ hashFiles('manifests/*_packages.json') }}
       - name: Import signing key
         if: steps.selection.outputs.publish == 'true'
         env:
@@ -107,7 +107,7 @@ jobs:
         run: |
           git config --local user.email 'mixonomicon@users.noreply.github.com'
           git config --local user.name 'mixonomicon-repo-bot'
-          git add stable_packages.json ptb_packages.json canary_packages.json
+          git add manifests/stable_packages.json manifests/ptb_packages.json manifests/canary_packages.json
           git add debian/Packages debian/Packages.gz debian/Release debian/Release.gz debian/Release.gpg debian/InRelease
           if ! git diff --cached --quiet; then
             git commit -m 'Update Discord APT snapshot'

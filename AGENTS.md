@@ -38,16 +38,16 @@ These instructions apply throughout this repository. Read this file before worki
 | File or directory | Responsibility |
 | --- | --- |
 | `README.md` | User setup, maintenance, signing, and hosting instructions |
-| `docs/tasks.md` | Outstanding maintenance work, including root-directory cleanup |
+| `docs/tasks.md` | Outstanding maintenance work |
 | `install.sh` | POSIX shell installer for the repository configuration |
-| `discord.sources` | Public Deb822 APT source configuration |
-| `discord-apt.gpg.asc` | Standalone ASCII public key used by installation |
-| `discord-apt.gpg` | Binary public key used to verify repository signatures |
-| `signing-key.fingerprint` | Full fingerprint selected for repository signing |
-| `get_new_package.py` | Discover official releases once or download the saved selection |
-| `repository.py` | Build metadata, verify snapshots, and stage the publication allowlist |
-| `check_publication.py` | Check the live marker before skipping an unchanged scheduled release |
-| `stable_packages.json`, `ptb_packages.json`, `canary_packages.json` | Retained package filenames and official download URLs |
+| `assets/discord.sources` | Public Deb822 APT source configuration |
+| `assets/discord-apt.gpg.asc` | Standalone ASCII public key used by installation |
+| `assets/discord-apt.gpg` | Binary public key used to verify repository signatures |
+| `assets/signing-key.fingerprint` | Full fingerprint selected for repository signing |
+| `scripts/get_new_package.py` | Discover official releases once or download the saved selection |
+| `scripts/repository.py` | Build metadata, verify snapshots, and stage the publication allowlist |
+| `scripts/check_publication.py` | Check the live marker before skipping an unchanged scheduled release |
+| `manifests/*_packages.json` | Retained package filenames and official download URLs for each channel |
 | `debian/pool/` | Downloaded application `.deb` files, ignored by Git |
 | `debian/Packages`, `Packages.gz`, `Release`, `Release.gpg`, `Release.gz`, `InRelease` | Generated, tracked APT metadata under `debian/` |
 | `Makefile` | Index generation, signing, environment synchronization, and tests |
@@ -65,6 +65,8 @@ These instructions apply throughout this repository. Read this file before worki
   `sys.executable` so they inherit the selected interpreter.
 - The current project requires Python 3.14 or newer. Consult `pyproject.toml`, `uv.lock`, and `.tool-versions` for exact requirements and pins.
 - Keep the dependency declarations and lockfile consistent when changing dependencies. Do not edit the lockfile's package hashes by hand.
+- Run maintenance commands as modules from the repository root, for example `.venv/bin/python -m scripts.get_new_package --discover-only`.
+  Keep imports under the `scripts` package; do not add root-level wrappers or manipulate `sys.path` to find maintenance code.
 - Run commands from the repository root:
 
   ```sh
@@ -89,19 +91,21 @@ These instructions apply throughout this repository. Read this file before worki
   `/etc/apt/sources.list.d/discord.sources` with mode `0644`.
 - Preserve repeatable installation, temporary-file cleanup, failure reporting, and unrelated repositories' configurations. A failed download or
   checksum check must not remove an existing setup.
-- Keep the source configuration embedded in `install.sh`, the standalone `discord.sources`, and the README example consistent. The `Signed-By` path
+- Keep the source configuration embedded in `install.sh`, `assets/discord.sources`, and the README example consistent. The `Signed-By` path
   must match the installed key path.
 
 ## Package update and publishing flow
 
 1. `.github/workflows/update.yml` runs on pushes to `main`, manual dispatch on `main`, and a three-hour schedule. A workflow concurrency group
    serializes builds and deployments. Queued runs check out current `main`; failed metadata pushes stop publication.
-2. `get_new_package.py --discover-only` queries each official channel endpoint once and saves up to `MAX_PACKAGES` versions per channel. Exit code
-   `2` means no new releases; other failures propagate. An unchanged scheduled run skips only if `check_publication.py` confirms the matching live
-   `publication.json` marker. Missing, invalid, different, or unreachable markers require another attempt; pushes and manual runs always attempt publication.
+2. `.venv/bin/python -m scripts.get_new_package --discover-only` queries each official channel endpoint once and saves up to `MAX_PACKAGES` versions
+   per channel. Exit code `2` means no new releases; other failures propagate. An unchanged scheduled run skips only if `scripts/check_publication.py`
+   confirms the matching live `publication.json` marker. Missing, invalid, different, or unreachable markers require another attempt; pushes and manual
+   runs always attempt publication.
    Selection and the marker check precede indexing-tool installation and tests. Only publication attempts install those tools and run the full tests.
-3. `get_new_package.py --download-only` downloads exactly the saved manifest selection into `debian/pool/`, without discovering releases. Running
-   with no arguments discovers releases and downloads on a change; a no-op returns `2`. Imports do not perform network requests or writes.
+3. `.venv/bin/python -m scripts.get_new_package --download-only` downloads exactly the saved manifest selection into `debian/pool/`, without
+   discovering releases. Running with no arguments discovers releases and downloads on a change; a no-op returns `2`. Imports do not perform network
+   requests or writes.
    Discovery and downloads use connection/read timeouts; HTTP errors stop the run. Downloads go into temporary directories in the pool and replace
    their destination only after validation. `dpkg-deb` checks the channel's package name, selected version, `amd64` architecture, and payload archive
    without extracting files or running package scripts. Cached files undergo the same checks; invalid files are fetched again. When the existing
@@ -110,19 +114,21 @@ These instructions apply throughout this repository. Read this file before worki
    Always validate restored packages, including exact cache hits. CI uses `--download-only --prune` to remove unselected `.deb` files only after all
    selected packages are valid, then saves a new cache before signing or deployment. Pruning is opt-in locally. Cache errors do not block publication;
    unchanged scheduled runs skip cache work. Never cache metadata, signing material, or the repository root.
-4. `make sign` uses `repository.py build` to scan only selected packages, compress the index, and generate `Release` and `Release.gz` together.
+4. `make sign` uses `scripts/repository.py` to scan only selected packages, compress the index, and generate `Release` and `Release.gz` together.
    `Release` contains SHA-256/SHA-512 checksums of `Packages` and `Packages.gz`, never itself. Both `Release.gpg` and clearsigned `InRelease` sign the
    same metadata; missing, invalid, or inconsistent signatures are regenerated. The existing `make debian/Release.gpg` target also signs both formats.
    Identical indexes retain the existing release date, metadata bytes, and valid signatures, including on documentation-only pushes.
-5. `make stage` copies the explicit publication allowlist in `repository.py` into a fresh `site/` directory. It verifies both signatures and full
+5. `make stage` copies the explicit publication allowlist in `scripts/repository.py` into a fresh `site/` directory. It verifies both signatures and full
    fingerprints, requires recovered `InRelease` text to exactly match `Release`, and checks index checksums, compressed metadata, the exact
    manifest/index package set, and every package's size and SHA-256 before exposing the directory.
-   It refuses to replace an existing output directory; use `repository.py stage --output PATH` for another fresh destination.
+   It refuses to replace an existing output directory; use `.venv/bin/python -m scripts.repository stage --output PATH` for another fresh destination.
+   `PUBLIC_FILES` maps checkout source paths to public destinations: `assets/` files publish at the site root, keeping installation URLs unchanged.
+   Snapshot identity hashes the copied public bytes using that mapping. Maintenance modules and manifests are build inputs, never public files.
 6. The build job commits only manifests and generated metadata with `GITHUB_TOKEN`, then uploads the staged Pages artifact. Application `.deb` files
    remain excluded from Git. The deploy job publishes that artifact without source checkout, release discovery, package fetching, or signing secrets.
-7. Staging generates `publication.json` inside the verified artifact. Its hash covers public files, signed metadata, manifests, and build inputs listed
-   in `repository.py`; package checksums bind the binaries. The marker is excluded from its own hash. Neither publication checks nor retries create a
-   separate status commit. A failed deployment remains eligible for scheduled retry until the matching marker is served.
+7. Staging generates `publication.json` inside the verified artifact. Its hash covers public files, signed metadata, manifests, and build inputs
+   listed in `scripts/repository.py`; package checksums bind the binaries. The marker is excluded from its own hash. Neither publication checks nor
+   retries create a separate status commit. A failed deployment remains eligible for scheduled retry until the matching marker is served.
 
 `PRIVATE_KEY` and `KEY_PASSPHRASE` supply signing credentials. `GITHUB_TOKEN` needs permission to push metadata commits to `main`; repository policies
 and branch rules must permit this. There is no dependency on a bot push triggering another workflow, and `MY_TOKEN` is not used. Consult the workflow
@@ -141,20 +147,21 @@ Update this section as these limitations are resolved; do not accumulate a recor
 ## Signing material and generated artifacts
 
 - The signing identity is `Gray Wolf Discord Apt Repository <mixonomicon@users.noreply.github.com>`. The address is a non-receiving identity. Read the
-  fingerprint from `signing-key.fingerprint` rather than selecting a key by its display name.
+  fingerprint from `assets/signing-key.fingerprint` rather than selecting a key by its display name.
 - `.signing/` contains private key material, protected exports, the passphrase, and revocation material. Keep it ignored and out of published
   artifacts. Access secrets only when needed for an authorized signing or configuration task; never print them in chat, logs, diffs, or instruction files.
-- The public `.gpg`/`.asc` keys and `signing-key.fingerprint` are tracked. A key change requires updating both exports, the fingerprint file, the
-  README fingerprint, the installer's key checksum/comment, repository signatures, and the relevant GitHub secrets. Preserve licensing and attribution throughout.
+- The public `.gpg`/`.asc` keys and `signing-key.fingerprint` are tracked under `assets/`. A key change requires updating both exports, the fingerprint
+  file, the README fingerprint, the installer's key checksum/comment, repository signatures, and the relevant GitHub secrets. Preserve licensing and
+  attribution throughout.
 - Verify a repository signature with:
 
   ```sh
-  gpgv --keyring "$PWD/discord-apt.gpg" debian/Release.gpg debian/Release
+  gpgv --keyring "$PWD/assets/discord-apt.gpg" debian/Release.gpg debian/Release
   ```
 
 - Verify `InRelease`, including its full signer fingerprint and agreement with `Release`, with
-  `.venv/bin/python repository.py verify-signature --signature InRelease`. Keep both signing formats in metadata commits and publication inputs.
+  `.venv/bin/python -m scripts.repository verify-signature --signature InRelease`. Keep both signing formats in metadata commits and publication inputs.
 - Regenerate affected APT metadata together when the package set changes. Ensure indexes describe the actual bytes being published. Avoid modifying or
   re-signing generated artifacts for unrelated documentation/source changes.
-- Publish only the verified `site/` artifact, using the allowlist in `repository.py`. Keep private, local, and temporary material out of committed files
-  and publication inputs; do not replace the artifact with an upload of the repository root.
+- Publish only the verified `site/` artifact, using the allowlist in `scripts/repository.py`. Keep private, local, and temporary material out of
+  committed files and publication inputs; do not replace the artifact with an upload of the repository root.

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from packaging.version import Version
 import requests
 
-from repository import CHANNELS, ROOT, check_file, command_output, control_records, selected_packages
+from scripts.repository import CHANNELS, ROOT, check_file, command_output, control_records, selected_packages
 
 
 MAX_PACKAGES = 3
@@ -23,7 +23,7 @@ def discover(root: Path) -> bool:
     selections = {}
     changed = False
     for channel, package in CHANNELS.items():
-        manifest = root / f"{channel}_packages.json"
+        manifest = root / "manifests" / f"{channel}_packages.json"
         existing = json.loads(manifest.read_text())
         with requests.get(DOWNLOAD_URL.format(channel=channel), allow_redirects=False, timeout=REQUEST_TIMEOUT) as response:
             response.raise_for_status()
@@ -61,7 +61,10 @@ def download_selected(root: Path, *, prune: bool = False) -> None:
     pool = root / "debian/pool"
     pool.mkdir(parents=True, exist_ok=True)
     selected = selected_packages(root)
-    identities = {name: package for channel, package in CHANNELS.items() for name in json.loads((root / f"{channel}_packages.json").read_text())}
+    identities = {
+        name: package for channel, package in CHANNELS.items()
+        for name in json.loads((root / "manifests" / f"{channel}_packages.json").read_text())
+    }
     index = root / "debian/Packages"
     indexed = {record["Filename"]: record for record in control_records(index.read_text())} if index.exists() else {}
     for filename, url in selected.items():

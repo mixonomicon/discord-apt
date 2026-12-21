@@ -41,7 +41,7 @@ sudo install -m 0644 discord.sources /etc/apt/sources.list.d/discord.sources
 sudo apt-get update
 ```
 
-The [source configuration](discord.sources) is:
+The [source configuration](https://mixonomicon.github.io/discord-apt/discord.sources) is:
 
 ```text
 Types: deb
@@ -101,15 +101,18 @@ This allows Discord to start even when a newer version is available, with update
 The release workflow normally handles updates. To build a snapshot locally, install `dpkg-dev`, GnuPG, and `make`, then:
 
 1. `uv sync --frozen` to create or update the project `.venv`.
-2. `.venv/bin/python get_new_package.py`
+2. `.venv/bin/python -m scripts.get_new_package`
    - Exit code 2 means no new releases were selected. To download the saved manifests anyway, use
-     `.venv/bin/python get_new_package.py --download-only`; this does not query the latest-release endpoints.
+     `.venv/bin/python -m scripts.get_new_package --download-only`; this does not query the latest-release endpoints.
 3. Configure the signing key and export `KEY_PASSPHRASE` as described below.
 4. `make sign` to build all metadata together and generate both `Release.gpg` and `InRelease`. Unchanged metadata retains its date and valid
    signatures. The existing `make debian/Release.gpg` target also generates both formats.
 5. `make stage` to copy and verify the publication snapshot in a fresh `site/` directory. It refuses to overwrite an existing output directory;
-   choose another with `.venv/bin/python repository.py stage --output /path/to/fresh-directory`.
+   choose another with `.venv/bin/python -m scripts.repository stage --output /path/to/fresh-directory`.
 6. Review and commit the channel manifests and generated metadata, then push to `main`. The release workflow builds and deploys a verified snapshot.
+
+Run these commands from the repository root. Maintenance modules live in `scripts/`, retained release manifests in `manifests/`, and public signing
+keys, the fingerprint, and source configuration in `assets/`. Staging maps those assets to their existing public paths; installation URLs stay the same.
 
 ### Automated publication
 
@@ -144,7 +147,7 @@ Before uploading, staging verifies both signatures and their full fingerprints, 
 `Release`, and checks index checksums, compressed metadata, and every indexed package's size and SHA-256. A failure prevents publication.
 
 The `site/` artifact contains only the APT metadata, selected packages, public keys, installation files, and public documentation listed in
-`repository.py`. The deployment job publishes that exact artifact. It does not check out the source, discover releases, download packages, or sign
+`scripts/repository.py`. The deployment job publishes that exact artifact. It does not check out the source, discover releases, download packages, or sign
 anything. Application packages are never committed to Git or repacked.
 
 Scheduled checks without new releases skip publication only when the live `publication.json` marker matches the expected snapshot. The marker is
@@ -179,8 +182,8 @@ the network, use the production private key, or change the machine's APT setup.
 ## Repository signing and hosting
 
 This fork uses its own signing key with the identity `Gray Wolf Discord Apt Repository <mixonomicon@users.noreply.github.com>`. The address identifies
-the key and does not receive email. The public key is available as `discord-apt.gpg` and `discord-apt.gpg.asc`; its fingerprint is in
-`signing-key.fingerprint`.
+the key and does not receive email. The public key and fingerprint are tracked in `assets/` as `discord-apt.gpg`, `discord-apt.gpg.asc`, and
+`signing-key.fingerprint`. Published copies remain at the site root.
 
 Enable GitHub Pages with GitHub Actions as the publishing source in `mixonomicon/discord-apt`, and configure these repository Actions secrets:
 

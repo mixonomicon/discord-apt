@@ -13,28 +13,39 @@ import subprocess
 import tempfile
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 CHANNELS = {"stable": "discord", "ptb": "discord-ptb", "canary": "discord-canary"}
 INDEXES = ("Packages", "Packages.gz")
 METADATA = (*INDEXES, "Release", "Release.gz", "Release.gpg", "InRelease")
-PUBLIC_FILES = (
-    "README.md", "LICENSE", "COPYRIGHT", "CONTRIBUTORS", "install.sh", "discord.sources",
-    "discord-apt.gpg", "discord-apt.gpg.asc", "signing-key.fingerprint", "debian/pool/README.md",
-)
+# Source paths map to public paths so checkout organization does not change installation URLs.
+PUBLIC_FILES = {
+    "README.md": "README.md",
+    "LICENSE": "LICENSE",
+    "COPYRIGHT": "COPYRIGHT",
+    "CONTRIBUTORS": "CONTRIBUTORS",
+    "install.sh": "install.sh",
+    "assets/discord.sources": "discord.sources",
+    "assets/discord-apt.gpg": "discord-apt.gpg",
+    "assets/discord-apt.gpg.asc": "discord-apt.gpg.asc",
+    "assets/signing-key.fingerprint": "signing-key.fingerprint",
+    "debian/pool/README.md": "debian/pool/README.md",
+}
 PUBLICATION_MARKER = "publication.json"
 BUILD_INPUTS = (
-    "repository.py", "get_new_package.py", "check_publication.py", "Makefile", "pyproject.toml", "uv.lock", ".tool-versions",
-    ".github/workflows/update.yml",
+    "scripts/__init__.py", "scripts/repository.py", "scripts/get_new_package.py", "scripts/check_publication.py",
+    "Makefile", "pyproject.toml", "uv.lock", ".tool-versions", ".github/workflows/update.yml",
 )
-SNAPSHOT_INPUTS = (*PUBLIC_FILES, *(f"debian/{name}" for name in METADATA), *(f"{channel}_packages.json" for channel in CHANNELS), *BUILD_INPUTS)
+SNAPSHOT_INPUTS = (
+    *PUBLIC_FILES, *(f"debian/{name}" for name in METADATA), *(f"manifests/{channel}_packages.json" for channel in CHANNELS), *BUILD_INPUTS,
+)
 
 
 def snapshot_id(root: Path, publication_root: Path | None = None) -> str:
     """Identify the public bytes and the saved selection/build inputs, without reading ignored files."""
-    public = {*PUBLIC_FILES, *(f"debian/{name}" for name in METADATA)}
+    public = {**PUBLIC_FILES, **{f"debian/{name}": f"debian/{name}" for name in METADATA}}
     digests = {}
     for name in SNAPSHOT_INPUTS:
-        source = (publication_root if publication_root is not None and name in public else root) / name
+        source = publication_root / public[name] if publication_root is not None and name in public else root / name
         digests[name] = hashlib.sha256(source.read_bytes()).hexdigest()
     # Package bytes are already bound to this identity by their SHA-256 entries in Packages.
     return hashlib.sha256(json.dumps(digests, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -43,7 +54,7 @@ def snapshot_id(root: Path, publication_root: Path | None = None) -> str:
 def selected_packages(root: Path) -> dict[str, str]:
     selected = {}
     for channel in CHANNELS:
-        manifest = json.loads((root / f"{channel}_packages.json").read_text())
+        manifest = json.loads((root / "manifests" / f"{channel}_packages.json").read_text())
         if not isinstance(manifest, dict) or not manifest:
             raise ValueError(f"Empty or invalid {channel} manifest")
         for name, url in manifest.items():
@@ -145,11 +156,13 @@ def check_file(path: Path, size: str, digest: str, algorithm: str = "sha256") ->
         raise ValueError(f"{algorithm.upper()} mismatch: {path}")
 
 
-def verify_signature(root: Path, signature: str = "Release.gpg") -> None:
+def verify_signature(root: Path, signature: str = "Release.gpg", *, key_directory: Path | None = None) -> None:
+    """Use checkout assets by default; staged verification explicitly selects the public key directory."""
     if signature not in ("Release.gpg", "InRelease"):
         raise ValueError(f"Unsupported signature format: {signature}")
     debian = root / "debian"
-    expected = (root / "signing-key.fingerprint").read_text().strip().upper()
+    keys = key_directory if key_directory is not None else root / "assets"
+    expected = (keys / "signing-key.fingerprint").read_text().strip().upper()
     if not re.fullmatch(r"(?:[0-9A-F]{40}|[0-9A-F]{64})", expected):
         raise ValueError("Invalid signing-key.fingerprint")
     with tempfile.TemporaryDirectory(prefix="discord-verify-") as key_home:
@@ -159,7 +172,7 @@ def verify_signature(root: Path, signature: str = "Release.gpg") -> None:
         else:
             arguments = [str(debian / signature), str(debian / "Release")]
         status = command_output(
-            ["gpgv", "--homedir", key_home, "--status-fd", "1", "--keyring", str((root / "discord-apt.gpg").resolve()),
+            ["gpgv", "--homedir", key_home, "--status-fd", "1", "--keyring", str((keys / "discord-apt.gpg").resolve()),
              *arguments],
         ).decode()
         if signature == "InRelease" and recovered.read_bytes() != (debian / "Release").read_bytes():
@@ -171,9 +184,10 @@ def verify_signature(root: Path, signature: str = "Release.gpg") -> None:
 
 
 def verify_snapshot(root: Path, expected: set[str]) -> None:
+    """Verify a publication tree, where public signing assets live at its root."""
     debian = root / "debian"
-    verify_signature(root)
-    verify_signature(root, "InRelease")
+    verify_signature(root, key_directory=root)
+    verify_signature(root, "InRelease", key_directory=root)
     releases = control_records((debian / "Release").read_text())
     if len(releases) != 1:
         raise ValueError("Expected one Release record")
@@ -204,12 +218,16 @@ def stage_snapshot(root: Path, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".discord-site-", dir=output.parent) as temporary:
         staged = Path(temporary)
-        files = [*PUBLIC_FILES, *(f"debian/{name}" for name in METADATA), *(f"debian/pool/{name}" for name in selected)]
-        for name in files:
-            source = root / name
+        files = {
+            **PUBLIC_FILES,
+            **{f"debian/{name}": f"debian/{name}" for name in METADATA},
+            **{f"debian/pool/{name}": f"debian/pool/{name}" for name in selected},
+        }
+        for source_name, public_name in files.items():
+            source = root / source_name
             if source.is_symlink() or not source.is_file():
                 raise ValueError(f"Missing or nonregular publication file: {source}")
-            destination = staged / name
+            destination = staged / public_name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, destination)
             destination.chmod(0o644)

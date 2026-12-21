@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from repository import (
+from scripts.repository import (
     BUILD_INPUTS, CHANNELS, METADATA, PUBLICATION_MARKER, PUBLIC_FILES, ROOT,
     build_metadata, control_records, package_records, selected_packages, snapshot_id, stage_snapshot, verify_signature,
 )
@@ -60,16 +60,17 @@ class RepositoryTests(unittest.TestCase):
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
-        (self.root / "discord-apt.gpg").write_bytes(self.public_key)
-        (self.root / "discord-apt.gpg.asc").write_bytes(self.ascii_key)
-        (self.root / "signing-key.fingerprint").write_text(self.fingerprint + "\n")
+        (self.root / "assets/discord-apt.gpg").write_bytes(self.public_key)
+        (self.root / "assets/discord-apt.gpg.asc").write_bytes(self.ascii_key)
+        (self.root / "assets/signing-key.fingerprint").write_text(self.fingerprint + "\n")
+        (self.root / "manifests").mkdir()
         for channel, package in CHANNELS.items():
             manifest = {}
             for version in ("1.0.1", "1.0.2"):
                 filename = f"{package}-{version}.deb"
                 manifest[filename] = f"https://downloads.example.invalid/{channel}/{version}/Discord.deb"
                 self.make_deb(filename, package, version)
-            (self.root / f"{channel}_packages.json").write_text(json.dumps(manifest))
+            (self.root / "manifests" / f"{channel}_packages.json").write_text(json.dumps(manifest))
         build_metadata(self.root)
         self.sign()
 
@@ -105,11 +106,14 @@ class RepositoryTests(unittest.TestCase):
         output = self.root / "site"
         with patch("requests.get", side_effect=AssertionError("Staging must not access the network")):
             stage_snapshot(self.root, output)
-        expected = {*PUBLIC_FILES, *(f"debian/{name}" for name in METADATA), *(f"debian/pool/{name}" for name in selected_packages(self.root))}
+        expected = {*PUBLIC_FILES.values(), *(f"debian/{name}" for name in METADATA), *(f"debian/pool/{name}" for name in selected_packages(self.root))}
         actual = {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()}
         self.assertEqual(actual, expected | {PUBLICATION_MARKER})
+        self.assertTrue({"discord.sources", "discord-apt.gpg", "discord-apt.gpg.asc", "signing-key.fingerprint"} <= actual)
+        self.assertFalse(any(name.startswith(("assets/", "scripts/", "manifests/")) for name in actual))
+        sources = {public_name: source_name for source_name, public_name in PUBLIC_FILES.items()}
         for name in expected:
-            self.assertEqual((output / name).read_bytes(), (self.root / name).read_bytes())
+            self.assertEqual((output / name).read_bytes(), (self.root / sources.get(name, name)).read_bytes())
             self.assertFalse((output / name).is_symlink())
         self.assertEqual(json.loads((output / PUBLICATION_MARKER).read_text()), {"schema": 1, "snapshot": snapshot_id(self.root)})
         release = control_records((output / "debian/Release").read_text())[0]
@@ -146,7 +150,7 @@ class RepositoryTests(unittest.TestCase):
                 source.write_bytes(before)
 
     def test_manifest_and_signed_index_must_describe_the_same_set(self):
-        path = self.root / "stable_packages.json"
+        path = self.root / "manifests/stable_packages.json"
         manifest = json.loads(path.read_text())
         manifest.pop(next(iter(manifest)))
         path.write_text(json.dumps(manifest))
@@ -155,7 +159,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertFalse((self.root / "site").exists())
 
     def test_signature_must_match_the_configured_full_fingerprint(self):
-        (self.root / "signing-key.fingerprint").write_text("0" * 40 + "\n")
+        (self.root / "assets/signing-key.fingerprint").write_text("0" * 40 + "\n")
         for signature in ("Release.gpg", "InRelease"):
             with self.subTest(signature=signature), self.assertRaisesRegex(ValueError, "does not match signing-key.fingerprint"):
                 verify_signature(self.root, signature)
@@ -173,15 +177,13 @@ class RepositoryTests(unittest.TestCase):
 
     def test_rebuild_keeps_existing_date_signature_and_metadata_when_unchanged(self):
         before = {name: ((self.debian / name).read_bytes(), (self.debian / name).stat().st_mtime_ns) for name in METADATA}
-        with patch("repository.datetime") as clock:
+        with patch("scripts.repository.datetime") as clock:
             clock.now.return_value = datetime.now(timezone.utc) + timedelta(days=1)
             build_metadata(self.root)
         after = {name: ((self.debian / name).read_bytes(), (self.debian / name).stat().st_mtime_ns) for name in METADATA}
         self.assertEqual(before, after)
 
     def test_make_reuses_valid_signatures_and_repairs_invalid_or_missing_signatures(self):
-        shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
-        shutil.copyfile(ROOT / "repository.py", self.root / "repository.py")
         interpreter = self.root / ".venv/bin/python"
         interpreter.parent.mkdir(parents=True)
         interpreter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
@@ -205,7 +207,11 @@ class RepositoryTests(unittest.TestCase):
                 if name != damaged:
                     signature = self.debian / name
                     self.assertEqual((signature.read_bytes(), signature.stat().st_mtime_ns), before[name])
-        stage_snapshot(self.root, self.root / "site")
+        result = subprocess.run(["make", "stage"], cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "site"
+        self.assertTrue((output / "discord-apt.gpg").is_file())
+        self.assertEqual(json.loads((output / PUBLICATION_MARKER).read_text()), {"schema": 1, "snapshot": snapshot_id(self.root)})
 
     def test_existing_publication_directory_is_preserved(self):
         output = self.root / "site"
@@ -276,8 +282,9 @@ class SelectionValidationTests(unittest.TestCase):
     def test_rejects_filename_collisions_between_channels(self):
         with tempfile.TemporaryDirectory(prefix="discord-manifest-test-") as temporary:
             root = Path(temporary)
+            (root / "manifests").mkdir()
             for channel in CHANNELS:
-                (root / f"{channel}_packages.json").write_text(json.dumps({"discord-1.0.1.deb": "https://example.invalid/Discord.deb"}))
+                (root / "manifests" / f"{channel}_packages.json").write_text(json.dumps({"discord-1.0.1.deb": "https://example.invalid/Discord.deb"}))
             with self.assertRaisesRegex(ValueError, "multiple channels"):
                 selected_packages(root)
 
