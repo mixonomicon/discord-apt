@@ -56,25 +56,6 @@ Description: Chat for Communities and Friends
  hang out, and stay close with your friends and communities.
 
 Package: discord-canary
-Version: 1.0.2592
-Architecture: amd64
-Maintainer: Discord Maintainer Team <noreply@discord.com>
-Installed-Size: 9944
-Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2
-Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
-Filename: pool/discord-canary-1.0.2592.deb
-Size: 4678982
-MD5sum: 439cbef98f5dba40d30e925c9878e064
-SHA1: d3a60cf14dd5500b3e755ba3c8758b4789b6c21c
-SHA256: d9bfdfa417d785f52c47fb054273abea14326c502dfdd43f0c931d93498f64e5
-Section: net
-Priority: optional
-Homepage: https://discord.com
-Description: Chat for Communities and Friends
- Discord is the easiest way to communicate over voice, video, and text. Chat,
- hang out, and stay close with your friends and communities.
-
-Package: discord-canary
 Version: 1.0.2594
 Architecture: amd64
 Maintainer: Discord Maintainer Team <noreply@discord.com>
@@ -112,28 +93,24 @@ Description: Chat for Communities and Friends
  Discord is the easiest way to communicate over voice, video, and text. Chat,
  hang out, and stay close with your friends and communities.
 
-Package: discord-canary-full
-Version: 1.0.2592+full1
+Package: discord-canary
+Version: 1.0.2597
 Architecture: amd64
-Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Maintainer: Discord Maintainer Team <noreply@discord.com>
 Installed-Size: 9944
-Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2
 Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
-Conflicts: discord-canary
-Replaces: discord-canary
-Provides: discord-canary (= 1.0.2592)
-Filename: pool/discord-canary-full-1.0.2592+full1.deb
-Size: 4679080
-MD5sum: 7ddca20a167530a31362d7f820205390
-SHA1: a98324801781a89bd6adae1a73a5b1b3c0e5e7f9
-SHA256: 292ab17dffe9511795fa0bc0899189a9bf811a982b6ca36af79543f83f5a475e
+Filename: pool/discord-canary-1.0.2597.deb
+Size: 4679018
+MD5sum: 3b9084c3e685da99aed5f1c7525a471b
+SHA1: dcaf4412e54a93b41edd57a136d44286f60076b1
+SHA256: 27692461366225cd6e8653ca5cdc03eb684ba988e0430402b4559db1f6a630f8
 Section: net
 Priority: optional
 Homepage: https://discord.com
-Description: Chat for Communities and Friends (with emoji fonts)
+Description: Chat for Communities and Friends
  Discord is the easiest way to communicate over voice, video, and text. Chat,
  hang out, and stay close with your friends and communities.
-Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
 
 Package: discord-canary-full
 Version: 1.0.2594+full1
@@ -173,6 +150,29 @@ Size: 4679126
 MD5sum: 5d87544fe9e5d523e1d31163729276d5
 SHA1: abb4ad9c93998089fdde29fc4b230f1fe9a9dddc
 SHA256: a998905774966cff5a080a1b417ddd42bb0666d103feb6748e2c64c360691efb
+Section: net
+Priority: optional
+Homepage: https://discord.com
+Description: Chat for Communities and Friends (with emoji fonts)
+ Discord is the easiest way to communicate over voice, video, and text. Chat,
+ hang out, and stay close with your friends and communities.
+Original-Maintainer: Discord Maintainer Team <noreply@discord.com>
+
+Package: discord-canary-full
+Version: 1.0.2597+full1
+Architecture: amd64
+Maintainer: mixonomicon <mixonomicon@users.noreply.github.com>
+Installed-Size: 9944
+Depends: libc6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libatomic1, libcairo2, libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0, libnotify4, libnspr4, libnss3, libpango-1.0-0, libstdc++6, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, fonts-noto-color-emoji
+Recommends: libunity9, libva2, libpipewire-0.3-0, libxkbcommon-x11-0
+Conflicts: discord-canary
+Replaces: discord-canary
+Provides: discord-canary (= 1.0.2597)
+Filename: pool/discord-canary-full-1.0.2597+full1.deb
+Size: 4679112
+MD5sum: 0edda47f681a3d911b66ca038c3348a7
+SHA1: dd3cd2e513431ad9a0cf7add940cc2e777cf733a
+SHA256: 184fc883fded43826d52e4fd9a3f4bfb03df036b2daf90a0397a8422b90a8fd9
 Section: net
 Priority: optional
 Homepage: https://discord.com
