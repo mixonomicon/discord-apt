@@ -57,6 +57,9 @@ The signing key fingerprint is:
 8618 4487 82A0 1BDE 04E2 2B0E 110D 9DB1 F476 542A
 ```
 
+The key expires on December 16, 2036. If your installed copy expires in 2028, download and run the latest `install.sh` or repeat the manual setup
+before December 15, 2028. The fingerprint is unchanged. Running `apt-get update` alone does not refresh the key file.
+
 ### Setup with install.sh
 
 Download and review [install.sh](install.sh), then run it with root privileges:
@@ -223,7 +226,6 @@ export GNUPGHOME="$PWD/.signing/gnupg"
 export KEY_PASSPHRASE="$(cat .signing/key-passphrase)"
 ```
 
-The initial `PRIVATE_KEY` secret value is in `.signing/private-key.base64`, and the `KEY_PASSPHRASE` secret value is in `.signing/key-passphrase`.
-
-The key expires after two years. Renew or replace it and update the public key, fingerprint, fingerprint shown above, expected key checksum in
-`install.sh`, and GitHub secrets before it expires.
+The local `PRIVATE_KEY` export is in `.signing/private-key.base64`, and the `KEY_PASSPHRASE` value is in `.signing/key-passphrase`.
+After importing the private key, the workflow merges the signed expiry from `assets/discord-apt.gpg`. Extending the same key keeps the fingerprint
+and GitHub secrets valid. Refresh both public exports, the installer checksum, and the protected local backups together when renewing the key.

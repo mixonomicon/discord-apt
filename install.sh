@@ -33,8 +33,8 @@ if [ "$(dpkg --print-architecture)" != amd64 ]; then
 fi
 
 repo_url=https://mixonomicon.github.io/discord-apt
-# Signing key: 8618 4487 82A0 1BDE 04E2 2B0E 110D 9DB1 F476 542A
-expected_key_sha256=c833447b5bddafc8793cd3b41eef09341fac97c4f5f7aad4e1ae10b988276ede
+# Signing key: 8618 4487 82A0 1BDE 04E2 2B0E 110D 9DB1 F476 542A (expires 2036-12-16)
+expected_key_sha256=1fa7faab4fb5b7dcba5ebb661fd461082f114f50251969e9b1393c21e0bd174a
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' 0
 trap 'exit 1' HUP INT TERM

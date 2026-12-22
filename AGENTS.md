@@ -159,9 +159,10 @@ Update this section as these limitations are resolved; do not accumulate a recor
   fingerprint from `assets/signing-key.fingerprint` rather than selecting a key by its display name.
 - `.signing/` contains private key material, protected exports, the passphrase, and revocation material. Keep it ignored and out of published
   artifacts. Access secrets only when needed for an authorized signing or configuration task; never print them in chat, logs, diffs, or instruction files.
-- The public `.gpg`/`.asc` keys and `signing-key.fingerprint` are tracked under `assets/`. A key change requires updating both exports, the fingerprint
-  file, the README fingerprint, the installer's key checksum/comment, repository signatures, and the relevant GitHub secrets. Preserve licensing and
-  attribution throughout.
+- The public `.gpg`/`.asc` keys and `signing-key.fingerprint` are tracked under `assets/`. For an expiry extension, refresh both public exports, the
+  installer checksum and comment, README dates, and protected local exports. Verify both repository signatures and the unchanged fingerprint.
+  Actions merges the public certificate into the imported secret key so a renewal works with the existing secrets. Users must refresh their key file.
+  Replacing the key also requires updating the fingerprint file, documented fingerprint, signing secrets, and repository signatures.
 - Verify a repository signature with:
 
   ```sh

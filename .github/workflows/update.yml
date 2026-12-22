@@ -93,6 +93,8 @@ jobs:
         run: |
           install -d -m 0700 "$GNUPGHOME"
           printf '%s' "$PRIVATE_KEY" | base64 --decode | gpg --batch --import
+          # Merge the latest signed expiry into the key imported from the protected export.
+          gpg --batch --import-options merge-only --import assets/discord-apt.gpg
       - name: Build and sign metadata
         if: steps.selection.outputs.publish == 'true'
         env:
